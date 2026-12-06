@@ -1,6 +1,6 @@
 module github.com/usegoodkey/pqc-ratchet/go
 
-go 1.26.0
+go 1.27.4
 
 require (
 	github.com/cloudflare/circl v1.6.5
