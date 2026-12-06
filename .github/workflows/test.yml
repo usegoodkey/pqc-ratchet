@@ -54,11 +54,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # go.mod pins the minimum (go 1.26.0); test on the latest 1.26 patch so govulncheck sees a patched stdlib.
+      # go.mod pins the minimum (go 1.27.4); test on the latest 1.27 patch so govulncheck sees a patched stdlib.
       - name: Setup Go
         uses: actions/setup-go@v7
         with:
-          go-version: "1.26.x"
+          go-version: "1.27.x"
           check-latest: true
           cache-dependency-path: go/go.sum
 
@@ -94,7 +94,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v7
         with:
-          go-version: "1.26.x"
+          go-version: "1.27.x"
           check-latest: true
           cache-dependency-path: go/go.sum
 
