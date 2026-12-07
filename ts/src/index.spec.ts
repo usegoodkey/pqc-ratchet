@@ -35,6 +35,7 @@ import {
   HYBRID_PUBLIC_KEY_SIZE,
   HYBRID_CIPHERTEXT_SIZE,
   DSA_SIGNATURE_SIZE,
+  buildHMACInput,
 } from "./index.js";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -151,22 +152,35 @@ test("X3DH both sides derive same root key", async () => {
   const bobSpk = generateKEMKeyPair();
   const bobOpk = generateKEMKeyPair();
 
-  const result = await authenticateA(aliceSign.privateKey, aliceEx.publicKey, bobEx.publicKey, bobSpk.publicKey, bobOpk.publicKey);
+  const bobSign = generateDSAKeyPair();
+  const bobKeys = {
+    signingPub: bobSign.publicKey,
+    exchangePub: bobEx.publicKey,
+    signedPreKeyPub: bobSpk.publicKey,
+    oneTimePreKeyPub: bobOpk.publicKey,
+  };
+  const ctx = new TextEncoder().encode("sid=s_1");
 
-  const rootKey2 = await authenticateB(
+  const result = await authenticateA(aliceSign.privateKey, aliceEx.publicKey, bobKeys, ctx);
+
+  const b = await authenticateB(
     bobEx.privateKey,
     bobSpk.privateKey,
     bobOpk.privateKey,
+    bobKeys,
     aliceSign.publicKey,
     aliceEx.publicKey,
     result.ephemeralKP.publicKey,
     result.ct1,
     result.ct2,
     result.ct4,
+    ctx,
     result.initiatorSig,
   );
 
-  expect(result.rootKey).toEqual(rootKey2);
+  expect(result.rootKey).toEqual(b.rootKey);
+  expect(result.exporterSecret).toEqual(b.exporterSecret);
+  expect(result.transcriptHash).toEqual(b.transcriptHash);
 });
 
 test("X3DH without OPK derives same root key", async () => {
@@ -175,22 +189,27 @@ test("X3DH without OPK derives same root key", async () => {
   const bobEx = generateKEMKeyPair();
   const bobSpk = generateKEMKeyPair();
 
-  const result = await authenticateA(aliceSign.privateKey, aliceEx.publicKey, bobEx.publicKey, bobSpk.publicKey, null);
+  const bobSign = generateDSAKeyPair();
+  const bobKeys = { signingPub: bobSign.publicKey, exchangePub: bobEx.publicKey, signedPreKeyPub: bobSpk.publicKey };
 
-  const rootKey2 = await authenticateB(
+  const result = await authenticateA(aliceSign.privateKey, aliceEx.publicKey, bobKeys);
+
+  const b = await authenticateB(
     bobEx.privateKey,
     bobSpk.privateKey,
     null,
+    bobKeys,
     aliceSign.publicKey,
     aliceEx.publicKey,
     result.ephemeralKP.publicKey,
     result.ct1,
     result.ct2,
     null,
+    new Uint8Array(0),
     result.initiatorSig,
   );
 
-  expect(result.rootKey).toEqual(rootKey2);
+  expect(result.rootKey).toEqual(b.rootKey);
 });
 
 test("X3DH invalid signature rejects", async () => {
@@ -199,12 +218,15 @@ test("X3DH invalid signature rejects", async () => {
   const bobEx = generateKEMKeyPair();
   const bobSpk = generateKEMKeyPair();
 
-  const result = await authenticateA(aliceSign.privateKey, aliceEx.publicKey, bobEx.publicKey, bobSpk.publicKey, null);
+  const bobSign = generateDSAKeyPair();
+  const bobKeys = { signingPub: bobSign.publicKey, exchangePub: bobEx.publicKey, signedPreKeyPub: bobSpk.publicKey };
+
+  const result = await authenticateA(aliceSign.privateKey, aliceEx.publicKey, bobKeys);
 
   const badSig = randomBytes(DSA_SIGNATURE_SIZE);
-  await expect(authenticateB(bobEx.privateKey, bobSpk.privateKey, null, aliceSign.publicKey, aliceEx.publicKey, result.ephemeralKP.publicKey, result.ct1, result.ct2, null, badSig)).rejects.toThrow(
-    "invalid signature",
-  );
+  await expect(
+    authenticateB(bobEx.privateKey, bobSpk.privateKey, null, bobKeys, aliceSign.publicKey, aliceEx.publicKey, result.ephemeralKP.publicKey, result.ct1, result.ct2, null, new Uint8Array(0), badSig),
+  ).rejects.toThrow("invalid signature");
 });
 
 // ─── Full session tests ───────────────────────────────────────────────────────
@@ -222,7 +244,7 @@ test("full handshake and single message", async () => {
   const inner = enc.ratchetCT ? concat(counterBytes, enc.newRatchetPub, hasRatchetCT, enc.ratchetCT, enc.ciphertext) : concat(counterBytes, enc.newRatchetPub, hasRatchetCT, enc.ciphertext);
 
   const { hmacSHA256 } = await import("./crypto.js");
-  const hmacInput = concat(aliceSess.ad, aliceSess.initiatorSigningKeyBytes, aliceSess.responderSigningKeyBytes, inner);
+  const hmacInput = buildHMACInput(aliceSess.ad, aliceSess.initiatorSigningKeyBytes, aliceSess.responderSigningKeyBytes, inner);
   const sig = await hmacSHA256(enc.hmacKey, hmacInput);
 
   const decrypted = await bobSess.decryptMessage(enc.counter, enc.newRatchetPub, enc.ratchetCT, enc.ciphertext, sig, inner);
@@ -241,7 +263,7 @@ test("multi-turn bidirectional messaging", async () => {
     new DataView(counterBytes.buffer).setUint32(0, enc.counter, false);
     const hasRatchetCT = enc.ratchetCT ? new Uint8Array([1]) : new Uint8Array([0]);
     const inner = enc.ratchetCT ? concat(counterBytes, enc.newRatchetPub, hasRatchetCT, enc.ratchetCT, enc.ciphertext) : concat(counterBytes, enc.newRatchetPub, hasRatchetCT, enc.ciphertext);
-    const hmacInput = concat(senderSess.ad, senderSess.initiatorSigningKeyBytes, senderSess.responderSigningKeyBytes, inner);
+    const hmacInput = buildHMACInput(senderSess.ad, senderSess.initiatorSigningKeyBytes, senderSess.responderSigningKeyBytes, inner);
     const sig = await hmacSHA256(enc.hmacKey, hmacInput);
     return receiverSess.decryptMessage(enc.counter, enc.newRatchetPub, enc.ratchetCT, enc.ciphertext, sig, inner);
   }
