@@ -130,7 +130,7 @@ type ParsedMessageProtocol struct {
 
 // ParsedMessageSigned holds a decoded outer signed envelope.
 type ParsedMessageSigned struct {
-	Signature  []byte                 // 32 bytes (HMAC-SHA-256)
+	Signature  []byte // 32 bytes (HMAC-SHA-256)
 	Message    *ParsedMessageProtocol
 	MessageRaw []byte // raw bytes of the inner message (for HMAC verification)
 }
@@ -139,15 +139,15 @@ type ParsedMessageSigned struct {
 
 // BundleWire is the serialisable form of a PreKeyBundle.
 type BundleWire struct {
-	RegistrationID    uint32
-	SignedPreKeyIndex uint32
-	SigningPub        [DSAPublicKeySize]byte
-	ExchangeKeySig    [DSASignatureSize]byte
-	ExchangePub       [HybridPublicKeySize]byte
-	SignedPreKeyPub   [HybridPublicKeySize]byte
-	SignedPreKeySig   [DSASignatureSize]byte
-	HasOneTimePreKey  bool
-	OneTimePreKeyPub  [HybridPublicKeySize]byte
+	RegistrationID     uint32
+	SignedPreKeyIndex  uint32
+	SigningPub         [DSAPublicKeySize]byte
+	ExchangeKeySig     [DSASignatureSize]byte
+	ExchangePub        [HybridPublicKeySize]byte
+	SignedPreKeyPub    [HybridPublicKeySize]byte
+	SignedPreKeySig    [DSASignatureSize]byte
+	HasOneTimePreKey   bool
+	OneTimePreKeyPub   [HybridPublicKeySize]byte
 	OneTimePreKeyIndex uint32
 }
 
@@ -246,13 +246,13 @@ func ParseBundleWire(b *BundleWire) (*PreKeyBundle, error) {
 	copy(spkPub[:], b.SignedPreKeyPub[:])
 
 	bundle := &PreKeyBundle{
-		RegistrationID:         int(b.RegistrationID),
-		IdentitySigningPub:     sigPub,
+		RegistrationID:          int(b.RegistrationID),
+		IdentitySigningPub:      sigPub,
 		IdentitySigningPubBytes: b.SigningPub[:],
-		IdentityExchangePub:    &exPub,
-		SignedPreKeyPub:        &spkPub,
-		SignedPreKeyIndex:      int(b.SignedPreKeyIndex),
-		OneTimePreKeyIndex:     -1,
+		IdentityExchangePub:     &exPub,
+		SignedPreKeyPub:         &spkPub,
+		SignedPreKeyIndex:       int(b.SignedPreKeyIndex),
+		OneTimePreKeyIndex:      -1,
 	}
 	if b.HasOneTimePreKey {
 		var opkPub HybridKEMPublicKey
@@ -271,7 +271,7 @@ func MakeBundleWire(id *Identity, spkIndex int, opkIndex int) (*BundleWire, erro
 	sigPubBytes := DSAPublicKeyBytes(id.SigningKey.Public)
 
 	b := &BundleWire{
-		RegistrationID:   uint32(id.ID),
+		RegistrationID:    uint32(id.ID),
 		SignedPreKeyIndex: uint32(spkIndex),
 	}
 	copy(b.SigningPub[:], sigPubBytes)
@@ -297,15 +297,15 @@ type PreKeyMessageWire struct {
 	OneTimePreKeyIndex uint32 // 0xFFFFFFFF means none
 	// SessionContext is the application context bound into InitiatorSig.
 	// At most MaxSessionContextSize bytes; nil or empty if unused.
-	SessionContext     []byte
-	SigningPub         [DSAPublicKeySize]byte
-	ExchangeKeySig     [DSASignatureSize]byte
-	ExchangePub        [HybridPublicKeySize]byte
-	BaseKey            [HybridPublicKeySize]byte
-	CT1                [HybridCiphertextSize]byte
-	CT2                [HybridCiphertextSize]byte
-	HasCT4             bool
-	CT4                [HybridCiphertextSize]byte
+	SessionContext []byte
+	SigningPub     [DSAPublicKeySize]byte
+	ExchangeKeySig [DSASignatureSize]byte
+	ExchangePub    [HybridPublicKeySize]byte
+	BaseKey        [HybridPublicKeySize]byte
+	CT1            [HybridCiphertextSize]byte
+	CT2            [HybridCiphertextSize]byte
+	HasCT4         bool
+	CT4            [HybridCiphertextSize]byte
 	// InitiatorSig is Alice's ML-DSA-65 signature over the X3DH transcript.
 	// Must be DSASignatureSize bytes. Verified by ParsePreKeyMessageWire.
 	InitiatorSig       [DSASignatureSize]byte
@@ -453,7 +453,7 @@ func ParsePreKeyMessageWire(m *PreKeyMessageWire) (*PreKeyMessage, error) {
 
 	msg := &PreKeyMessage{
 		RegistrationID:          int(m.RegistrationID),
-		SignedPreKeyIndex:        int(m.SignedPreKeyIndex),
+		SignedPreKeyIndex:       int(m.SignedPreKeyIndex),
 		OneTimePreKeyIndex:      -1,
 		IdentitySigningPub:      sigPub,
 		IdentitySigningPubBytes: m.SigningPub[:],

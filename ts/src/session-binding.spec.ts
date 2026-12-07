@@ -1,16 +1,31 @@
 /**
- * session_binding.test.ts — session context, responder binding, exporter,
+ * session-binding.spec.ts — session context, responder binding, exporter,
  * and wire version 0x02. Mirrors go/pqcratchet/session_binding_test.go.
  */
 
+import { expect, test } from "vitest";
 import {
-  generateIdentity, createSessionInitiator, createSessionResponder,
-  Identity, PreKeyBundle, PreKeyMessage,
-  marshalPreKeyMessageWire, unmarshalPreKeyMessageWire, unmarshalSignedMessage, unmarshalMessageProtocol,
-  DSA_PUBLIC_KEY_SIZE, DSA_SIGNATURE_SIZE, HYBRID_CIPHERTEXT_SIZE,
-  WIRE_VERSION, NO_ONE_TIME_PRE_KEY, MAX_SESSION_CONTEXT_SIZE, HYBRID_PUBLIC_KEY_SIZE,
-  ERR_SESSION_CONTEXT_TOO_LARGE, ERR_EXPORTER_LENGTH, Session,
-} from "../index.js";
+  generateIdentity,
+  createSessionInitiator,
+  createSessionResponder,
+  type Identity,
+  type PreKeyBundle,
+  type PreKeyMessage,
+  marshalPreKeyMessageWire,
+  unmarshalPreKeyMessageWire,
+  unmarshalSignedMessage,
+  unmarshalMessageProtocol,
+  DSA_PUBLIC_KEY_SIZE,
+  DSA_SIGNATURE_SIZE,
+  HYBRID_CIPHERTEXT_SIZE,
+  WIRE_VERSION,
+  NO_ONE_TIME_PRE_KEY,
+  MAX_SESSION_CONTEXT_SIZE,
+  HYBRID_PUBLIC_KEY_SIZE,
+  ERR_SESSION_CONTEXT_TOO_LARGE,
+  ERR_EXPORTER_LENGTH,
+  type Session,
+} from "./index.js";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 
@@ -37,7 +52,9 @@ function toWire(m: PreKeyMessage): Uint8Array {
     exchangeKeySig: m.exchangeKeySig,
     exchangePub: m.identityExchangePub,
     baseKey: m.baseKey,
-    ct1: m.ct1, ct2: m.ct2, ct4: m.ct4,
+    ct1: m.ct1,
+    ct2: m.ct2,
+    ct4: m.ct4,
     initiatorSig: m.initiatorSig,
     signedMessageBytes: new Uint8Array(0),
   });
@@ -52,7 +69,9 @@ function fromWire(b: Uint8Array): PreKeyMessage {
     identityExchangePub: w.exchangePub,
     exchangeKeySig: w.exchangeKeySig,
     baseKey: w.baseKey,
-    ct1: w.ct1, ct2: w.ct2, ct4: w.ct4,
+    ct1: w.ct1,
+    ct2: w.ct2,
+    ct4: w.ct4,
     initiatorSig: w.initiatorSig,
     signedPreKeyIndex: w.signedPreKeyIndex,
     oneTimePreKeyIndex: w.oneTimePreKeyIndex === NO_ONE_TIME_PRE_KEY ? -1 : w.oneTimePreKeyIndex,
@@ -105,10 +124,9 @@ test("rewritten one-time pre-key index is rejected and no OPK is consumed", asyn
   const bob = await generateIdentity(2, 1, 3);
   const { preKeyMessage } = await createSessionInitiator(alice, bundleFor(bob));
   for (const idx of [1, 2]) {
-    await expect(createSessionResponder(bob, { ...preKeyMessage, oneTimePreKeyIndex: idx }))
-      .rejects.toThrow("invalid signature");
+    await expect(createSessionResponder(bob, { ...preKeyMessage, oneTimePreKeyIndex: idx })).rejects.toThrow("invalid signature");
   }
-  expect(bob.preKeys.every(k => k !== null)).toBe(true);
+  expect(bob.preKeys.every((k) => k !== null)).toBe(true);
   await createSessionResponder(bob, preKeyMessage);
   expect(bob.preKeys[0]).toBeNull();
   expect(bob.preKeys[1]).not.toBeNull();
@@ -119,18 +137,15 @@ test("rewritten signed pre-key index is rejected", async () => {
   const alice = await generateIdentity(1, 1, 0);
   const bob = await generateIdentity(2, 2, 0);
   const { preKeyMessage } = await createSessionInitiator(alice, bundleFor(bob, false));
-  await expect(createSessionResponder(bob, { ...preKeyMessage, signedPreKeyIndex: 1 }))
-    .rejects.toThrow("invalid signature");
+  await expect(createSessionResponder(bob, { ...preKeyMessage, signedPreKeyIndex: 1 })).rejects.toThrow("invalid signature");
 });
 
 test("wrong-size transcript fields are rejected", async () => {
   const alice = await generateIdentity(1, 1, 0);
   const bob = await generateIdentity(2, 1, 0);
   const { preKeyMessage } = await createSessionInitiator(alice, bundleFor(bob, false));
-  await expect(createSessionResponder(bob, { ...preKeyMessage, ct1: preKeyMessage.ct1.slice(1) }))
-    .rejects.toThrow("CT1 must be");
-  await expect(createSessionResponder(bob, { ...preKeyMessage, baseKey: new Uint8Array(10) }))
-    .rejects.toThrow("base key must be");
+  await expect(createSessionResponder(bob, { ...preKeyMessage, ct1: preKeyMessage.ct1.slice(1) })).rejects.toThrow("CT1 must be");
+  await expect(createSessionResponder(bob, { ...preKeyMessage, baseKey: new Uint8Array(10) })).rejects.toThrow("base key must be");
 });
 
 test("non-canonical flag bytes are rejected", async () => {
@@ -160,10 +175,8 @@ test("replaced or stripped session context is rejected", async () => {
   const alice = await generateIdentity(1, 1, 0);
   const bob = await generateIdentity(2, 1, 0);
   const { preKeyMessage } = await createSessionInitiator(alice, bundleFor(bob, false), enc("origin=https://a.example"));
-  await expect(createSessionResponder(bob, { ...preKeyMessage, sessionContext: enc("origin=https://evil.example") }))
-    .rejects.toThrow("invalid signature");
-  await expect(createSessionResponder(bob, { ...preKeyMessage, sessionContext: undefined }))
-    .rejects.toThrow("invalid signature");
+  await expect(createSessionResponder(bob, { ...preKeyMessage, sessionContext: enc("origin=https://evil.example") })).rejects.toThrow("invalid signature");
+  await expect(createSessionResponder(bob, { ...preKeyMessage, sessionContext: undefined })).rejects.toThrow("invalid signature");
 });
 
 test("PreKeyMessage for one responder is rejected by another", async () => {
@@ -216,8 +229,7 @@ test("exportKeyingMaterial", async () => {
   expect(await bobSess.exportKeyingMaterial(label, op, 32)).toEqual(a);
   expect(await aliceSess.exportKeyingMaterial("other", op, 32)).not.toEqual(a);
   expect(await aliceSess.exportKeyingMaterial(label, enc("op=unwrap"), 32)).not.toEqual(a);
-  expect(await aliceSess.exportKeyingMaterial("ab", enc("c"), 32))
-    .not.toEqual(await aliceSess.exportKeyingMaterial("a", enc("bc"), 32));
+  expect(await aliceSess.exportKeyingMaterial("ab", enc("c"), 32)).not.toEqual(await aliceSess.exportKeyingMaterial("a", enc("bc"), 32));
 
   await roundTrip(aliceSess, bobSess, "one");
   await roundTrip(bobSess, aliceSess, "two");

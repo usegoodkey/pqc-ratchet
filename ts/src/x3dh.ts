@@ -25,12 +25,9 @@
  * The responder must check it against what it expects before acting.
  */
 
-import {
-  DSA_PUBLIC_KEY_SIZE, HYBRID_CIPHERTEXT_SIZE, HYBRID_PUBLIC_KEY_SIZE,
-  INFO_KEM_INIT, MAX_SESSION_CONTEXT_SIZE, PROTOCOL_ID, TRANSCRIPT_LABEL,
-} from "./constants.js";
+import { DSA_PUBLIC_KEY_SIZE, HYBRID_CIPHERTEXT_SIZE, HYBRID_PUBLIC_KEY_SIZE, INFO_KEM_INIT, MAX_SESSION_CONTEXT_SIZE, PROTOCOL_ID, TRANSCRIPT_LABEL } from "./constants.js";
 import { hkdf, concat, sha256, writeUint32BE } from "./crypto.js";
-import { encapsulate, decapsulate, generateKEMKeyPair, HybridKEMKeyPair } from "./kem.js";
+import { encapsulate, decapsulate, generateKEMKeyPair, type HybridKEMKeyPair } from "./kem.js";
 import { dsaSign, dsaVerify } from "./sign.js";
 import { WIRE_VERSION } from "./wire.js";
 
@@ -44,9 +41,9 @@ export const ERR_SESSION_CONTEXT_TOO_LARGE = "pqcratchet: session context exceed
  * responder, or to one of its pre-keys, is rejected by any other.
  */
 export interface ResponderKeys {
-  signingPub: Uint8Array;               // IK_B.sig
-  exchangePub: Uint8Array;              // IK_B.ex
-  signedPreKeyPub: Uint8Array;          // SPK_B
+  signingPub: Uint8Array; // IK_B.sig
+  exchangePub: Uint8Array; // IK_B.ex
+  signedPreKeyPub: Uint8Array; // SPK_B
   oneTimePreKeyPub?: Uint8Array | null; // OPK_B, or null/absent when none is used
 }
 
@@ -125,7 +122,7 @@ export async function authenticateB(
   responder: ResponderKeys,
   initiatorSigningPub: Uint8Array,
   initiatorExchangePub: Uint8Array,
-  baseKey: Uint8Array,          // EK_A.pub
+  baseKey: Uint8Array, // EK_A.pub
   ct1: Uint8Array,
   ct2: Uint8Array,
   ct4: Uint8Array | null,
@@ -135,9 +132,7 @@ export async function authenticateB(
   if ((oneTimePreKeyPriv === null) !== ((responder.oneTimePreKeyPub ?? null) === null)) {
     throw new Error("pqcratchet: responder one-time pre-key public and private keys must be supplied together");
   }
-  const transcriptHash = await verifyInitiatorTranscript(
-    responder, initiatorSigningPub, initiatorExchangePub, baseKey, ct1, ct2, ct4, sessionContext, initiatorSig,
-  );
+  const transcriptHash = await verifyInitiatorTranscript(responder, initiatorSigningPub, initiatorExchangePub, baseKey, ct1, ct2, ct4, sessionContext, initiatorSig);
   return deriveResponderKeys(transcriptHash, identityExchangePriv, signedPreKeyPriv, oneTimePreKeyPriv, ct1, ct2, ct4);
 }
 
@@ -241,12 +236,17 @@ export async function buildInitiatorTranscript(
   const parts: Uint8Array[] = [
     TRANSCRIPT_LABEL,
     new Uint8Array([WIRE_VERSION]),
-    writeUint32BE(protocolId.length), protocolId,
-    writeUint32BE(sessionContext.length), sessionContext,
+    writeUint32BE(protocolId.length),
+    protocolId,
+    writeUint32BE(sessionContext.length),
+    sessionContext,
     await sha256(responder.signingPub),
     responder.exchangePub,
     responder.signedPreKeyPub,
-    initiatorExchangePub, ct1, ct2, baseKey,
+    initiatorExchangePub,
+    ct1,
+    ct2,
+    baseKey,
   ];
   if (ct4 !== null) {
     const opk = responder.oneTimePreKeyPub;
@@ -260,18 +260,13 @@ export async function buildInitiatorTranscript(
 
 // ─── Root key derivation ─────────────────────────────────────────────────────
 
-async function deriveKEMRootKey(
-  ss1: Uint8Array,
-  ss2: Uint8Array,
-  ss3: Uint8Array | null,
-  transcriptHash: Uint8Array,
-): Promise<{ rootKey: Uint8Array; exporterSecret: Uint8Array }> {
+async function deriveKEMRootKey(ss1: Uint8Array, ss2: Uint8Array, ss3: Uint8Array | null, transcriptHash: Uint8Array): Promise<{ rootKey: Uint8Array; exporterSecret: Uint8Array }> {
   if (ss1.length !== 32) throw new Error(`pqcratchet: x3dh ss1 must be 32 bytes, got ${ss1.length}`);
   if (ss2.length !== 32) throw new Error(`pqcratchet: x3dh ss2 must be 32 bytes, got ${ss2.length}`);
   if (ss3 !== null && ss3.length !== 32) throw new Error(`pqcratchet: x3dh ss3 must be 32 bytes, got ${ss3.length}`);
   if (transcriptHash.length !== 32) throw new Error(`pqcratchet: x3dh transcript hash must be 32 bytes, got ${transcriptHash.length}`);
 
-  const domainSep = new Uint8Array(32).fill(0xFF);
+  const domainSep = new Uint8Array(32).fill(0xff);
   const parts: Uint8Array[] = [domainSep, ss1, ss2];
   if (ss3 !== null) parts.push(ss3);
   const keyMaterial = concat(...parts);

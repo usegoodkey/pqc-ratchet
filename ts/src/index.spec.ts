@@ -1,5 +1,5 @@
 /**
- * pqcratchet.test.ts — test suite for the TypeScript pqcratchet implementation.
+ * index.spec.ts — test suite for the TypeScript pqcratchet implementation.
  *
  * Tests mirror the Go ratchet_test.go suite:
  * - KEM round-trip
@@ -14,20 +14,29 @@
  * - AD misbinding
  */
 
+import { expect, test } from "vitest";
 import {
-  generateKEMKeyPair, encapsulate, decapsulate,
+  generateKEMKeyPair,
+  encapsulate,
+  decapsulate,
   HYBRID_PRIVATE_KEY_SIZE_TS,
-  generateDSAKeyPair, dsaSign, dsaVerify,
-  SymmetricChain, deriveMessageKeys,
-  authenticateA, authenticateB,
-  generateIdentity, createSessionInitiator, createSessionResponder, PreKeyBundle,
-  concat, constantTimeEqual, randomBytes,
-  HYBRID_PUBLIC_KEY_SIZE, HYBRID_CIPHERTEXT_SIZE,
+  generateDSAKeyPair,
+  dsaSign,
+  dsaVerify,
+  SymmetricChain,
+  deriveMessageKeys,
+  authenticateA,
+  authenticateB,
+  generateIdentity,
+  createSessionInitiator,
+  createSessionResponder,
+  concat,
+  randomBytes,
+  HYBRID_PUBLIC_KEY_SIZE,
+  HYBRID_CIPHERTEXT_SIZE,
   DSA_SIGNATURE_SIZE,
-  MAX_SKIP,
-  ERR_HMAC_VERIFY_FAILED, ERR_DUPLICATE_MESSAGE,
   buildHMACInput,
-} from "../index.js";
+} from "./index.js";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -50,21 +59,6 @@ async function fullHandshake() {
   const bobSess = await createSessionResponder(bob, preKeyMessage);
 
   return { alice, bob, aliceSess, bobSess };
-}
-
-async function encryptAndBuildWire(sess: any, plaintext: Uint8Array) {
-  const enc = await sess.encryptMessage(plaintext);
-  // Build a minimal inner message bytes for HMAC purposes
-  const counterBytes = new Uint8Array(4);
-  new DataView(counterBytes.buffer).setUint32(0, enc.counter, false);
-  const inner = concat(counterBytes, enc.newRatchetPub,
-    enc.ratchetCT ? new Uint8Array([1, ...enc.ratchetCT]) : new Uint8Array([0]),
-    enc.ciphertext
-  );
-  const hmacInput = buildHMACInput(sess.ad, sess.initiatorSigningKeyBytes, sess.responderSigningKeyBytes, inner);
-  const { createHmacSHA256 } = await import("../crypto.js").then(m => ({ createHmacSHA256: m.hmacSHA256 }));
-  const sig = await createHmacSHA256(enc.hmacKey, hmacInput);
-  return { enc, inner, sig };
 }
 
 // ─── KEM tests ───────────────────────────────────────────────────────────────
@@ -160,17 +154,14 @@ test("X3DH both sides derive same root key", async () => {
 
   const bobSign = generateDSAKeyPair();
   const bobKeys = {
-    signingPub: bobSign.publicKey, exchangePub: bobEx.publicKey,
-    signedPreKeyPub: bobSpk.publicKey, oneTimePreKeyPub: bobOpk.publicKey,
+    signingPub: bobSign.publicKey,
+    exchangePub: bobEx.publicKey,
+    signedPreKeyPub: bobSpk.publicKey,
+    oneTimePreKeyPub: bobOpk.publicKey,
   };
   const ctx = new TextEncoder().encode("sid=s_1");
 
-  const result = await authenticateA(
-    aliceSign.privateKey,
-    aliceEx.publicKey,
-    bobKeys,
-    ctx,
-  );
+  const result = await authenticateA(aliceSign.privateKey, aliceEx.publicKey, bobKeys, ctx);
 
   const b = await authenticateB(
     bobEx.privateKey,
@@ -201,11 +192,7 @@ test("X3DH without OPK derives same root key", async () => {
   const bobSign = generateDSAKeyPair();
   const bobKeys = { signingPub: bobSign.publicKey, exchangePub: bobEx.publicKey, signedPreKeyPub: bobSpk.publicKey };
 
-  const result = await authenticateA(
-    aliceSign.privateKey,
-    aliceEx.publicKey,
-    bobKeys,
-  );
+  const result = await authenticateA(aliceSign.privateKey, aliceEx.publicKey, bobKeys);
 
   const b = await authenticateB(
     bobEx.privateKey,
@@ -234,17 +221,12 @@ test("X3DH invalid signature rejects", async () => {
   const bobSign = generateDSAKeyPair();
   const bobKeys = { signingPub: bobSign.publicKey, exchangePub: bobEx.publicKey, signedPreKeyPub: bobSpk.publicKey };
 
-  const result = await authenticateA(
-    aliceSign.privateKey, aliceEx.publicKey, bobKeys,
-  );
+  const result = await authenticateA(aliceSign.privateKey, aliceEx.publicKey, bobKeys);
 
   const badSig = randomBytes(DSA_SIGNATURE_SIZE);
-  await expect(authenticateB(
-    bobEx.privateKey, bobSpk.privateKey, null, bobKeys,
-    aliceSign.publicKey, aliceEx.publicKey,
-    result.ephemeralKP.publicKey, result.ct1, result.ct2, null,
-    new Uint8Array(0), badSig,
-  )).rejects.toThrow("invalid signature");
+  await expect(
+    authenticateB(bobEx.privateKey, bobSpk.privateKey, null, bobKeys, aliceSign.publicKey, aliceEx.publicKey, result.ephemeralKP.publicKey, result.ct1, result.ct2, null, new Uint8Array(0), badSig),
+  ).rejects.toThrow("invalid signature");
 });
 
 // ─── Full session tests ───────────────────────────────────────────────────────
@@ -259,24 +241,20 @@ test("full handshake and single message", async () => {
   const counterBytes = new Uint8Array(4);
   new DataView(counterBytes.buffer).setUint32(0, enc.counter, false);
   const hasRatchetCT = enc.ratchetCT ? new Uint8Array([1]) : new Uint8Array([0]);
-  const inner = enc.ratchetCT
-    ? concat(counterBytes, enc.newRatchetPub, hasRatchetCT, enc.ratchetCT, enc.ciphertext)
-    : concat(counterBytes, enc.newRatchetPub, hasRatchetCT, enc.ciphertext);
+  const inner = enc.ratchetCT ? concat(counterBytes, enc.newRatchetPub, hasRatchetCT, enc.ratchetCT, enc.ciphertext) : concat(counterBytes, enc.newRatchetPub, hasRatchetCT, enc.ciphertext);
 
-  const { hmacSHA256 } = await import("../crypto.js");
+  const { hmacSHA256 } = await import("./crypto.js");
   const hmacInput = buildHMACInput(aliceSess.ad, aliceSess.initiatorSigningKeyBytes, aliceSess.responderSigningKeyBytes, inner);
   const sig = await hmacSHA256(enc.hmacKey, hmacInput);
 
-  const decrypted = await bobSess.decryptMessage(
-    enc.counter, enc.newRatchetPub, enc.ratchetCT, enc.ciphertext, sig, inner,
-  );
+  const decrypted = await bobSess.decryptMessage(enc.counter, enc.newRatchetPub, enc.ratchetCT, enc.ciphertext, sig, inner);
 
   expect(decrypted).toEqual(pt);
 });
 
 test("multi-turn bidirectional messaging", async () => {
   const { aliceSess, bobSess } = await fullHandshake();
-  const { hmacSHA256 } = await import("../crypto.js");
+  const { hmacSHA256 } = await import("./crypto.js");
 
   async function send(senderSess: any, receiverSess: any, text: string) {
     const pt = new TextEncoder().encode(text);
@@ -284,9 +262,7 @@ test("multi-turn bidirectional messaging", async () => {
     const counterBytes = new Uint8Array(4);
     new DataView(counterBytes.buffer).setUint32(0, enc.counter, false);
     const hasRatchetCT = enc.ratchetCT ? new Uint8Array([1]) : new Uint8Array([0]);
-    const inner = enc.ratchetCT
-      ? concat(counterBytes, enc.newRatchetPub, hasRatchetCT, enc.ratchetCT, enc.ciphertext)
-      : concat(counterBytes, enc.newRatchetPub, hasRatchetCT, enc.ciphertext);
+    const inner = enc.ratchetCT ? concat(counterBytes, enc.newRatchetPub, hasRatchetCT, enc.ratchetCT, enc.ciphertext) : concat(counterBytes, enc.newRatchetPub, hasRatchetCT, enc.ciphertext);
     const hmacInput = buildHMACInput(senderSess.ad, senderSess.initiatorSigningKeyBytes, senderSess.responderSigningKeyBytes, inner);
     const sig = await hmacSHA256(enc.hmacKey, hmacInput);
     return receiverSess.decryptMessage(enc.counter, enc.newRatchetPub, enc.ratchetCT, enc.ciphertext, sig, inner);
@@ -357,6 +333,5 @@ test("seal/open high-level API — bidirectional multi-turn", async () => {
   expect(dec.decode(await aliceSess.open(w6))).toBe("bob final");
 
   // Both sides must converge on the same root key
-  expect(Buffer.from(aliceSess.rootKey).toString("hex"))
-    .toBe(Buffer.from(bobSess.rootKey).toString("hex"));
+  expect(Buffer.from(aliceSess.rootKey).toString("hex")).toBe(Buffer.from(bobSess.rootKey).toString("hex"));
 });

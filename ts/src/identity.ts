@@ -2,9 +2,9 @@
  * identity.ts — Identity and session bootstrap.
  */
 
-import { generateKEMKeyPair, HybridKEMKeyPair, zeroKEMKeyPair } from "./kem.js";
-import { generateDSAKeyPair, DSAKeyPair, dsaSign, dsaVerify } from "./sign.js";
-import { authenticateA, verifyInitiatorTranscript, deriveResponderKeys, KEMInitiatorResult, KEMResponderResult } from "./x3dh.js";
+import { generateKEMKeyPair, type HybridKEMKeyPair, zeroKEMKeyPair } from "./kem.js";
+import { generateDSAKeyPair, type DSAKeyPair, dsaSign, dsaVerify } from "./sign.js";
+import { authenticateA, verifyInitiatorTranscript, deriveResponderKeys, type KEMResponderResult } from "./x3dh.js";
 import { Session } from "./session.js";
 import { concat } from "./crypto.js";
 
@@ -41,7 +41,7 @@ export interface PreKeyMessage {
   identitySigningPub: Uint8Array;
   identityExchangePub: Uint8Array;
   exchangeKeySig: Uint8Array;
-  baseKey: Uint8Array;  // EK_A.pub
+  baseKey: Uint8Array; // EK_A.pub
   ct1: Uint8Array;
   ct2: Uint8Array;
   ct4: Uint8Array | null;
@@ -52,11 +52,7 @@ export interface PreKeyMessage {
 
 // ─── Generate identity ───────────────────────────────────────────────────────
 
-export async function generateIdentity(
-  id: number,
-  numSignedPreKeys: number,
-  numOneTimePreKeys: number,
-): Promise<Identity> {
+export async function generateIdentity(id: number, numSignedPreKeys: number, numOneTimePreKeys: number): Promise<Identity> {
   const signingKey = generateDSAKeyPair();
   const exchangeKey = generateKEMKeyPair();
 
@@ -104,11 +100,7 @@ export interface InitiatorSessionResult {
  * route sessions through an intermediary should put the session id and
  * origin in it. At most MAX_SESSION_CONTEXT_SIZE bytes.
  */
-export async function createSessionInitiator(
-  initiatorIdentity: Identity,
-  bundle: PreKeyBundle,
-  sessionContext: Uint8Array = new Uint8Array(0),
-): Promise<InitiatorSessionResult> {
+export async function createSessionInitiator(initiatorIdentity: Identity, bundle: PreKeyBundle, sessionContext: Uint8Array = new Uint8Array(0)): Promise<InitiatorSessionResult> {
   // Verify signed pre-key signature
   if (!dsaVerify(bundle.identitySigningPub, bundle.signedPreKeyPub, bundle.signedPreKeySig)) {
     throw new Error("pqcratchet: invalid signed pre-key signature");
@@ -179,10 +171,7 @@ export async function createSessionInitiator(
  * which proves only that the initiator asserted it. Callers MUST compare
  * session.sessionContext with the context they expect before acting.
  */
-export async function createSessionResponder(
-  responderIdentity: Identity,
-  msg: PreKeyMessage,
-): Promise<Session> {
+export async function createSessionResponder(responderIdentity: Identity, msg: PreKeyMessage): Promise<Session> {
   // Verify Alice's exchange key signature
   if (!dsaVerify(msg.identitySigningPub, msg.identityExchangePub, msg.exchangeKeySig)) {
     throw new Error("pqcratchet: invalid exchange key signature");
@@ -240,15 +229,7 @@ export async function createSessionResponder(
   // Step 3: decapsulate and derive; restore the OPK slot on failure.
   let x3dh: KEMResponderResult;
   try {
-    x3dh = await deriveResponderKeys(
-      transcriptHash,
-      responderIdentity.exchangeKey.privateKey,
-      signedPreKP.privateKey,
-      oneTimePreKeyKP ? oneTimePreKeyKP.privateKey : null,
-      msg.ct1,
-      msg.ct2,
-      msg.ct4,
-    );
+    x3dh = await deriveResponderKeys(transcriptHash, responderIdentity.exchangeKey.privateKey, signedPreKP.privateKey, oneTimePreKeyKP ? oneTimePreKeyKP.privateKey : null, msg.ct1, msg.ct2, msg.ct4);
   } catch (e) {
     if (oneTimePreKeyKP !== null && responderIdentity.preKeys[oneTimePreKeyIndex] === null) {
       responderIdentity.preKeys[oneTimePreKeyIndex] = oneTimePreKeyKP;

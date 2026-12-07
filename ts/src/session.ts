@@ -6,14 +6,10 @@
  * Documented in comments at createReceivingChain.
  */
 
-import {
-  INFO_RATCHET, INFO_EXPORTER, MAX_EXPORTER_LENGTH, MAX_SKIP, MAX_OLD_EPOCH_SKIP, MAX_RATCHET_STACK_SIZE,
-  HYBRID_PUBLIC_KEY_SIZE, HYBRID_CIPHERTEXT_SIZE,
-  AES_GCM_TAG_SIZE,
-} from "./constants.js";
-import { hkdfExtract, hkdfExpand, hmacSHA256, aesGcmEncrypt, aesGcmDecrypt, concat, writeUint32BE, constantTimeEqual, zero } from "./crypto.js";
-import { SymmetricChain, KEMRatchetStep, MessageKeys, deriveMessageKeys } from "./chain.js";
-import { generateKEMKeyPair, encapsulate, decapsulate, zeroKEMKeyPair, HybridKEMKeyPair } from "./kem.js";
+import { INFO_RATCHET, INFO_EXPORTER, MAX_EXPORTER_LENGTH, MAX_SKIP, MAX_OLD_EPOCH_SKIP } from "./constants.js";
+import { hkdfExtract, hkdfExpand, hmacSHA256, aesGcmEncrypt, aesGcmDecrypt, concat, writeUint32BE, constantTimeEqual } from "./crypto.js";
+import { SymmetricChain, type KEMRatchetStep, deriveMessageKeys } from "./chain.js";
+import { generateKEMKeyPair, encapsulate, decapsulate, zeroKEMKeyPair, type HybridKEMKeyPair } from "./kem.js";
 import { marshalMessageProtocol, buildHMACInput, marshalSignedMessage, unmarshalSignedMessage } from "./wire.js";
 
 // ─── Errors ──────────────────────────────────────────────────────────────────
@@ -108,11 +104,7 @@ export class Session {
       throw new Error(ERR_EXPORTER_LENGTH);
     }
     const labelBytes = new TextEncoder().encode(label);
-    const info = concat(
-      INFO_EXPORTER,
-      writeUint32BE(labelBytes.length), labelBytes,
-      writeUint32BE(context.length), context,
-    );
+    const info = concat(INFO_EXPORTER, writeUint32BE(labelBytes.length), labelBytes, writeUint32BE(context.length), context);
     return hkdfExpand(this.#exporterSecret, info, length);
   }
 
@@ -163,19 +155,14 @@ export class Session {
    * Pass them directly to the recipient's open().
    */
   async seal(plaintext: Uint8Array): Promise<Uint8Array> {
-    const enc   = await this.encryptMessage(plaintext);
+    const enc = await this.encryptMessage(plaintext);
     const inner = marshalMessageProtocol({
-      counter:          enc.counter,
+      counter: enc.counter,
       senderRatchetPub: enc.newRatchetPub,
-      ratchetCT:        enc.ratchetCT,
-      ciphertext:       enc.ciphertext,
+      ratchetCT: enc.ratchetCT,
+      ciphertext: enc.ciphertext,
     });
-    const hmacInput = buildHMACInput(
-      this.ad,
-      this.initiatorSigningKeyBytes,
-      this.responderSigningKeyBytes,
-      inner,
-    );
+    const hmacInput = buildHMACInput(this.ad, this.initiatorSigningKeyBytes, this.responderSigningKeyBytes, inner);
     const sig = await hmacSHA256(enc.hmacKey, hmacInput);
     return marshalSignedMessage(inner, sig);
   }
@@ -187,14 +174,7 @@ export class Session {
    */
   async open(wireBytes: Uint8Array): Promise<Uint8Array> {
     const sm = unmarshalSignedMessage(wireBytes);
-    return this.decryptMessage(
-      sm.message.counter,
-      sm.message.senderRatchetPub,
-      sm.message.ratchetCT,
-      sm.message.ciphertext,
-      sm.hmacSig,
-      sm.messageRaw,
-    );
+    return this.decryptMessage(sm.message.counter, sm.message.senderRatchetPub, sm.message.ratchetCT, sm.message.ciphertext, sm.hmacSig, sm.messageRaw);
   }
 
   // ─── Decrypt ───────────────────────────────────────────────────────────────
@@ -236,16 +216,14 @@ export class Session {
     }
 
     // New ratchet epoch?
-    const isNewEpoch = !this.currentStep ||
-      !equalBytes(senderRatchetPub, this.currentStep.remoteRatchetKey);
+    const isNewEpoch = !this.currentStep || !equalBytes(senderRatchetPub, this.currentStep.remoteRatchetKey);
 
     if (isNewEpoch) {
       if (ratchetCT === null) throw new Error("pqcratchet: new ratchet epoch but no CT");
 
       // Cache remaining keys from current receiving chain
       if (this.currentStep?.receivingChain) {
-        await this.skipKeys(this.currentStep.receivingChain, MAX_OLD_EPOCH_SKIP,
-          this.currentStep.remoteRatchetKey);
+        await this.skipKeys(this.currentStep.receivingChain, MAX_OLD_EPOCH_SKIP, this.currentStep.remoteRatchetKey);
       }
 
       // Create new receiving chain from the ratchet CT
@@ -291,12 +269,7 @@ export class Session {
     return this.decryptWithKey(cipherKey, ciphertext, hmacSignature, messageRaw);
   }
 
-  private async decryptWithKey(
-    cipherKey: Uint8Array,
-    ciphertext: Uint8Array,
-    hmacSignature: Uint8Array,
-    messageRaw: Uint8Array,
-  ): Promise<Uint8Array> {
+  private async decryptWithKey(cipherKey: Uint8Array, ciphertext: Uint8Array, hmacSignature: Uint8Array, messageRaw: Uint8Array): Promise<Uint8Array> {
     const keys = await deriveMessageKeys(cipherKey);
 
     // Verify outer HMAC first
@@ -390,7 +363,9 @@ function skippedKeyID(ratchetPub: Uint8Array, counter: number): string {
 }
 
 function hex(b: Uint8Array): string {
-  return Array.from(b).map(x => x.toString(16).padStart(2, "0")).join("");
+  return Array.from(b)
+    .map((x) => x.toString(16).padStart(2, "0"))
+    .join("");
 }
 
 function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
