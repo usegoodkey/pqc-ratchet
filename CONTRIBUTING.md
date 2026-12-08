@@ -119,6 +119,15 @@ Mark breaking changes with `!` after the type or scope (for example `feat(ts)!: 
 
 Releases are managed by [release-please](https://github.com/googleapis/release-please) (`release-please-config.json`, `.release-please-manifest.json`). Go and TypeScript share one version.
 
+**Current release automation limitation (2026-12-08):** the `Publish` run after
+PQC Ratchet #15 passed its Go, TypeScript, and interop jobs, but Release Please
+failed because GitHub Actions is not permitted to create pull requests. The
+repository or organization Actions setting must allow Actions to create and
+approve pull requests for the automatic release PR step described below. Until
+that permission is enabled, a green `Test` workflow does not mean a release PR
+was created. This is a dated operational observation, not a claim about future
+repository settings.
+
 1. On every push to `main`, the **Publish** workflow first runs the **Test** workflow (TypeScript checks, Go checks and the interop test). Only when they pass does release-please open or update a `chore(release): vX.Y.Z` pull request that bumps `version.txt`, `ts/package.json` and `ts/package-lock.json`. The version comes from the commits: while on 0.x, a breaking change or `feat` bumps minor, and `fix`, `perf`, `build`, and `revert` bump patch. Other types, and commits that only touch `demo/` or `.github/`, do not trigger a release.
 2. Merge the release pull request. release-please creates the `vX.Y.Z` tag and a GitHub Release with the notes from the pull request; the workflow then tags the same commit `go/vX.Y.Z` (the Go module lives in `go/`, so Go needs the prefixed tag), warms the Go module proxy, and moves the major tag (for example `v0`) when this is the newest release of that major.
 
