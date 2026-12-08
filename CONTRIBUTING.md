@@ -8,7 +8,7 @@ The repository holds two implementations of the same protocol: the Go module `gi
 
 ### Prerequisites
 
-- Go 1.26 or newer (CI uses the latest 1.26 patch)
+- Go 1.27.4 or newer; `go.mod` declares 1.27.4 and CI uses the latest 1.27 patch
 - Node.js `^20.19.0 || >=22.12.0` (CI uses Node.js 24)
 - npm (the TypeScript package is locked with `ts/package-lock.json`)
 
