@@ -52,7 +52,7 @@ Both share one version: release `vX.Y.Z` is tagged `go/vX.Y.Z` for the Go module
 cd go && go test ./pqcratchet/...
 
 # TypeScript
-cd ts && npm install && npm test
+cd ts && npm ci && npm test
 
 # Cross-language interop test (Go ↔ TypeScript on the same wire format)
 cd ts && npm run build && cd ..
