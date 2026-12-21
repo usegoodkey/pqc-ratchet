@@ -119,22 +119,21 @@ Mark breaking changes with `!` after the type or scope (for example `feat(ts)!: 
 
 Releases are managed by [release-please](https://github.com/googleapis/release-please) (`release-please-config.json`, `.release-please-manifest.json`). Go and TypeScript share one version.
 
-**Current release automation limitation (2026-12-08):** the `Publish` run after
-PQC Ratchet #15 passed its Go, TypeScript, and interop jobs, but Release Please
-failed because GitHub Actions is not permitted to create pull requests. The
-repository or organization Actions setting must allow Actions to create and
-approve pull requests for the automatic release PR step described below. Until
-that permission is enabled, a green `Test` workflow does not mean a release PR
-was created. This is a dated operational observation, not a claim about future
-repository settings.
-
 1. On every push to `main`, the **Publish** workflow first runs the **Test** workflow (TypeScript checks, Go checks and the interop test). Only when they pass does release-please open or update a `chore(release): vX.Y.Z` pull request that bumps `version.txt`, `ts/package.json` and `ts/package-lock.json`. The version comes from the commits: while on 0.x, a breaking change or `feat` bumps minor, and `fix`, `perf`, `build`, and `revert` bump patch. Other types, and commits that only touch `demo/` or `.github/`, do not trigger a release.
 2. Merge the release pull request. release-please creates the `vX.Y.Z` tag and a GitHub Release with the notes from the pull request; the workflow then tags the same commit `go/vX.Y.Z` (the Go module lives in `go/`, so Go needs the prefixed tag), warms the Go module proxy, and moves the major tag (for example `v0`) when this is the newest release of that major.
 
-To retry a failed tag push, run **Publish** manually from the `vX.Y.Z` tag. Set the optional `RELEASE_TOKEN` secret (PAT or GitHub App token) so the Test workflow runs on the release pull request.
+To retry a failed tag push, run **Publish** manually from the `vX.Y.Z` tag.
 
 Release notes live only in [GitHub Releases](https://github.com/usegoodkey/pqc-ratchet/releases); there is no `CHANGELOG.md`. Only `feat`, `fix`, `perf`, `build`, `revert`, and breaking changes are listed. Force a version with a `Release-As: x.y.z` line in a commit body. To fix the notes for a merged change, add a `BEGIN_COMMIT_OVERRIDE` … `END_COMMIT_OVERRIDE` block with the corrected commit message to that pull request's description; edits to the release pull request description are overwritten when new commits land.
 
 ## License
 
 By contributing to this project, you agree that your contributions will be licensed under the MIT License.
+
+### Release Please authentication
+
+Install a private, organization-owned GitHub App on `usegoodkey/pqc-ratchet` with write access to Contents, Issues and Pull requests. Protect `main` and review workflow changes. Configure a [workload federation policy](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app) for this repository, `.github/workflows/publish.yml`, branch `main`, event `push` only. Leave the audience at its default. Set the Actions variable `GOODKEY_RELEASE_CLIENT_ID` to the App's client ID. No App private key is needed.
+
+Once enabled, authentication failures stop Release Please. Verify that the App opens or updates a release PR and that Test runs on it. After a successful release, retire the old `RELEASE_TOKEN` for this repository. Manual retries skip the App.
+
+Before activation, or if you remove the variable to roll back, Release Please uses `RELEASE_TOKEN` if present and otherwise warns and uses `GITHUB_TOKEN`. On 2026-12-08, GitHub Actions lacked permission to open a release PR here. The App uses its own permissions, so you can leave the organization setting for Actions creating and approving PRs disabled.
