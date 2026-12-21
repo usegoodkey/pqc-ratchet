@@ -23,9 +23,11 @@ jobs:
   release-please:
     runs-on: ubuntu-24.04
     needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 
     permissions:
       contents: write
+      id-token: write
       issues: write
       pull-requests: write
 
@@ -34,14 +36,36 @@ jobs:
       sha: ${{ steps.release.outputs.sha }}
 
     steps:
+      - name: Authenticate the release App
+        if: vars.GOODKEY_RELEASE_CLIENT_ID != ''
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.GOODKEY_RELEASE_CLIENT_ID }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
+      - name: Verify the selected release credential
+        env:
+          CLIENT_ID: ${{ vars.GOODKEY_RELEASE_CLIENT_ID }}
+          HAS_APP_TOKEN: ${{ steps.app.outputs.token != '' }}
+          HAS_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
+        run: |
+          if [[ -n "$CLIENT_ID" && "$HAS_APP_TOKEN" != true ]]; then
+            echo "::error::The configured release App did not issue a token"
+            exit 1
+          elif [[ -z "$CLIENT_ID" && "$HAS_RELEASE_TOKEN" != true ]]; then
+            echo "::warning::Using GITHUB_TOKEN. Release PR creation or checks may be restricted."
+          fi
+
       # Opens or updates the release PR from Conventional Commits; once that PR is merged,
       # creates the v<version> tag and the GitHub Release with the notes from the PR.
       - name: Release Please
         id: release
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
-          # PRs opened with GITHUB_TOKEN do not trigger other workflows; set RELEASE_TOKEN so Test runs on the release PR.
-          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+          token: ${{ steps.app.outputs.token || secrets.RELEASE_TOKEN || github.token }}
 
   # Tags the Go module (go/v<version>) on the release commit. Go and TS share one version.
   tag:
