@@ -65,7 +65,8 @@ jobs:
                   raise ValueError("Invalid scanner collection: " + key)
               return value
           def field(record, key, allow_empty=False):
-              value = record.get(key)
+              # Trivy omits InstalledVersion when the version is unknown.
+              value = record.get(key, "" if allow_empty else None)
               if not isinstance(value, str) or (not allow_empty and not value):
                   raise ValueError("Invalid scanner field: " + key)
               return value
