@@ -1,32 +1,23 @@
-name: Deploy demo to GitHub Pages
+name: Check GitHub Pages demo
 
 on:
+  pull_request:
   push:
     branches: [main]
-    paths:
-      - 'demo/**'
-      - '.github/workflows/pages.yml'
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  deploy:
-    runs-on: ubuntu-latest
+  validate:
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Copy demo/ to docs/
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify the published module and domain
         run: |
-          rm -rf docs
-          cp -r demo docs
-
-      - name: Commit docs/
-        run: |
-          git config user.name  "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add docs/
-          # Only commit if there are changes
-          git diff --cached --quiet || git commit -m "ci: update docs/ from demo/ [skip ci]"
-          git push
+          test "$(cat docs/CNAME)" = 'pqc-ratchet.peculiarventures.com'
+          bash docs/check.sh
+          sha256sum docs/index.html docs/CNAME >> "$GITHUB_STEP_SUMMARY"
