@@ -59,19 +59,36 @@ jobs:
         shell: python
         run: |
           import collections, hashlib, json, os, pathlib, sys
+          def entries(record, key):
+              value = record.get(key, [])
+              if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
+                  raise ValueError("Invalid scanner collection: " + key)
+              return value
+          def field(record, key, allow_empty=False):
+              value = record.get(key)
+              if not isinstance(value, str) or (not allow_empty and not value):
+                  raise ValueError("Invalid scanner field: " + key)
+              return value
           def findings(name):
               data = json.loads(pathlib.Path(name + ".json").read_text())
-              if data.get("SchemaVersion") != 2 or data.get("ArtifactType") not in ("repository", "filesystem"):
+              if not isinstance(data, dict) or data.get("SchemaVersion") != 2 or data.get("ArtifactType") not in ("repository", "filesystem"):
                   raise ValueError("Incomplete or unexpected scanner output")
               found = collections.Counter()
-              for result in data.get("Results", []):
-                  path = result["Target"].removeprefix(os.environ["GITHUB_WORKSPACE"] + "/" + name + "/")
-                  for item in result.get("Vulnerabilities", []):
-                      if item["Severity"] in ("HIGH", "CRITICAL"):
-                          found[(path, item["VulnerabilityID"], item["PkgName"], item["InstalledVersion"])] += 1
-                  for item in result.get("Secrets", []):
-                      digest = hashlib.sha256(item["Match"].encode()).hexdigest()
-                      found[(path, item["RuleID"], "secret", digest)] += 1
+              for result in entries(data, "Results"):
+                  path = field(result, "Target").removeprefix(os.environ["GITHUB_WORKSPACE"] + "/" + name + "/")
+                  for item in entries(result, "Vulnerabilities"):
+                      severity = field(item, "Severity")
+                      if severity not in ("UNKNOWN", "LOW", "MEDIUM", "HIGH", "CRITICAL"):
+                          raise ValueError("Unknown scanner severity")
+                      vuln = field(item, "VulnerabilityID")
+                      package = field(item, "PkgName")
+                      version = field(item, "InstalledVersion", allow_empty=True)
+                      if severity in ("HIGH", "CRITICAL"):
+                          found[(path, vuln, package, version)] += 1
+                  for item in entries(result, "Secrets"):
+                      rule = field(item, "RuleID")
+                      digest = hashlib.sha256(field(item, "Match").encode()).hexdigest()
+                      found[(path, rule, "secret", digest)] += 1
               return found
           issues = findings("candidate")
           if os.environ["GITHUB_EVENT_NAME"] in ("pull_request", "merge_group"):
@@ -88,3 +105,4 @@ jobs:
           path: ${{ runner.temp }}/source.cdx.json
           if-no-files-found: error
           retention-days: 14
+
