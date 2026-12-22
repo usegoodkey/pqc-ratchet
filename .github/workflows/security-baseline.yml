@@ -106,4 +106,3 @@ jobs:
           path: ${{ runner.temp }}/source.cdx.json
           if-no-files-found: error
           retention-days: 14
-
