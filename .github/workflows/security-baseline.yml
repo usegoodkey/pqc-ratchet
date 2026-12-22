@@ -61,7 +61,7 @@ jobs:
           import collections, hashlib, json, os, pathlib, sys
           def findings(name):
               data = json.loads(pathlib.Path(name + ".json").read_text())
-              if data.get("SchemaVersion") != 2 or data.get("ArtifactType") != "filesystem":
+              if data.get("SchemaVersion") != 2 or data.get("ArtifactType") not in ("repository", "filesystem"):
                   raise ValueError("Incomplete or unexpected scanner output")
               found = collections.Counter()
               for result in data.get("Results", []):
