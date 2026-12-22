@@ -1,11 +1,61 @@
 version: 2
 updates:
-  - package-ecosystem: github-actions
-    directory: /
-    schedule: { interval: weekly }
-  - package-ecosystem: gomod
-    directory: /go
-    schedule: { interval: weekly }
   - package-ecosystem: npm
     directory: /ts
-    schedule: { interval: weekly }
+    schedule:
+      interval: weekly
+    # Published ranges stay as wide as they are; in-range updates only touch the lockfile.
+    versioning-strategy: increase-if-necessary
+    # chore does not release. Retitle a runtime bump that users need to build(deps): or fix(deps): before the squash merge.
+    commit-message:
+      prefix: chore(deps)
+      prefix-development: chore(deps-dev)
+    groups:
+      npm-minor-patch:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch
+      npm-security:
+        applies-to: security-updates
+        patterns:
+          - '*'
+    ignore:
+      # Majors are upgraded by hand. Security updates are not affected.
+      - dependency-name: '*'
+        update-types:
+          - version-update:semver-major
+
+  - package-ecosystem: gomod
+    directory: /go
+    schedule:
+      interval: weekly
+    # chore does not release, see the npm note above.
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      go-minor-patch:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch
+      go-security:
+        applies-to: security-updates
+        patterns:
+          - '*'
+    ignore:
+      # Majors are upgraded by hand. Security updates are not affected.
+      - dependency-name: '*'
+        update-types:
+          - version-update:semver-major
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+    groups:
+      github-actions:
+        patterns:
+          - '*'
