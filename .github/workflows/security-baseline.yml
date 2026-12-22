@@ -1,0 +1,90 @@
+# Generated from security-governance/tools/baseline/security.yml.
+# Keep local so public and private repositories need no cross-repository access.
+name: Security baseline
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  security:
+    name: Security baseline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: candidate
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        with:
+          persist-credentials: false
+          path: base
+          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+      - name: Install verified scanner
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o scanner.tgz https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  scanner.tgz' | sha256sum -c -
+          tar -xzf scanner.tgz trivy
+          ./trivy image --download-db-only
+      - name: Inventory dependencies and scan without running project code
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          touch empty.ignore
+          ./trivy fs --skip-db-update --offline-scan --include-dev-deps --format cyclonedx --output source.cdx.json "$GITHUB_WORKSPACE/candidate"
+          jq -e '.bomFormat == "CycloneDX" and (.specVersion | length > 0)' source.cdx.json >/dev/null
+          scan() {
+            ./trivy fs --skip-db-update --offline-scan --include-dev-deps --scanners vuln,secret --ignorefile empty.ignore --format json --output "$1.json" "$GITHUB_WORKSPACE/$1"
+          }
+          scan candidate
+          case "$GITHUB_EVENT_NAME" in
+            pull_request|merge_group) scan base ;;
+          esac
+      - name: Reject new secrets and high or critical vulnerabilities
+        working-directory: ${{ runner.temp }}
+        shell: python
+        run: |
+          import collections, hashlib, json, os, pathlib, sys
+          def findings(name):
+              data = json.loads(pathlib.Path(name + ".json").read_text())
+              if data.get("SchemaVersion") != 2 or data.get("ArtifactType") != "filesystem":
+                  raise ValueError("Incomplete or unexpected scanner output")
+              found = collections.Counter()
+              for result in data.get("Results", []):
+                  path = result["Target"].removeprefix(os.environ["GITHUB_WORKSPACE"] + "/" + name + "/")
+                  for item in result.get("Vulnerabilities", []):
+                      if item["Severity"] in ("HIGH", "CRITICAL"):
+                          found[(path, item["VulnerabilityID"], item["PkgName"], item["InstalledVersion"])] += 1
+                  for item in result.get("Secrets", []):
+                      digest = hashlib.sha256(item["Match"].encode()).hexdigest()
+                      found[(path, item["RuleID"], "secret", digest)] += 1
+              return found
+          issues = findings("candidate")
+          if os.environ["GITHUB_EVENT_NAME"] in ("pull_request", "merge_group"):
+              issues -= findings("base")
+          for path, rule, kind, _ in issues:
+              print("Blocked", ascii(path), ascii(rule), ascii(kind))
+          if issues:
+              sys.exit("Security findings require remediation")
+      - name: Retain source inventory only
+        if: success() && github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: source-sbom-${{ github.sha }}
+          path: ${{ runner.temp }}/source.cdx.json
+          if-no-files-found: error
+          retention-days: 14

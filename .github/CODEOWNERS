@@ -1,0 +1,7 @@
+# Review changes to CI, ownership, tooling and disclosure routing.
+/.github/ @rmhrisk
+/SECURITY.md @rmhrisk
+/scripts/ @rmhrisk
+/tools/ @rmhrisk
+**/Dockerfile @rmhrisk
+/Makefile @rmhrisk
