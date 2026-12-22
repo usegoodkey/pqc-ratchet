@@ -1,11 +1,15 @@
-#!/bin/bash
-# Extract script from index.html and syntax-check it with node
-python3 -c "
-import sys
-with open('index.html') as f: html = f.read()
-start = html.find('<script type=\"module\">') + len('<script type=\"module\">')
-end = html.rfind('</script>')
-with open('/tmp/_demo_check.mjs', 'w') as f: f.write(html[start:end])
-"
-node --check /tmp/_demo_check.mjs && echo "✓ Syntax OK" || echo "✗ Syntax ERROR"
-rm -f /tmp/_demo_check.mjs
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+python3 - <<'PY' | node --input-type=module --check
+from pathlib import Path
+
+html = Path("index.html").read_text(encoding="utf-8")
+marker = '<script type="module">'
+if html.count(marker) != 1:
+    raise SystemExit("Expected one module script")
+module, end, _ = html.split(marker, 1)[1].partition("</script>")
+if not end or not module.strip():
+    raise SystemExit("Missing module or closing tag")
+print(module)
+PY

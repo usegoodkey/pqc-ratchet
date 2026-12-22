@@ -182,3 +182,10 @@ No API or wire format stability guarantees. Not production-ready.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the checks, the interop test and the release flow.
+
+## Demo publication
+
+Edit `docs/index.html` in a pull request and run `bash docs/check.sh`.
+GitHub Pages serves the reviewed `docs/` tree on main. The separate
+`demo/` directory is an older snapshot and must never overwrite the published
+version. Check the domain and file digests in the Pages validation run.
