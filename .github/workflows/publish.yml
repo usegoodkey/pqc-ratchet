@@ -21,51 +21,12 @@ jobs:
     uses: ./.github/workflows/test.yml
 
   release-please:
-    environment: release-please
-    runs-on: ubuntu-24.04
     needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-
     permissions:
       contents: read
       id-token: write
-
-    outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      sha: ${{ steps.release.outputs.sha }}
-
-    steps:
-      - name: Require the release App configuration
-        env:
-          CLIENT_ID: ${{ vars.GOODKEY_RELEASE_CLIENT_ID }}
-        run: |
-          if [[ -z "$CLIENT_ID" ]]; then
-            echo "::error::Set GOODKEY_RELEASE_CLIENT_ID and configure federation before releasing. See CONTRIBUTING.md."
-            exit 1
-          fi
-
-      - name: Authenticate the release App
-        id: app
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          client-id: ${{ vars.GOODKEY_RELEASE_CLIENT_ID }}
-          permission-contents: write
-          permission-issues: write
-          permission-pull-requests: write
-
-      - name: Verify installation token issuance
-        if: steps.app.outputs.token == ''
-        run: |
-          echo "::error::The release App did not issue an installation token."
-          exit 1
-
-      # Opens or updates the release PR from Conventional Commits; once that PR is merged,
-      # creates the v<version> tag and the GitHub Release with the notes from the PR.
-      - name: Release Please
-        id: release
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
-        with:
-          token: ${{ steps.app.outputs.token }}
+    uses: ./.github/workflows/release-please.yml
 
   # Tags the Go module (go/v<version>) on the release commit. Go and TS share one version.
   tag:
