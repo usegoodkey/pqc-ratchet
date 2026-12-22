@@ -126,14 +126,14 @@ To retry a failed tag push, run **Publish** manually from the `vX.Y.Z` tag.
 
 Release notes live only in [GitHub Releases](https://github.com/usegoodkey/pqc-ratchet/releases); there is no `CHANGELOG.md`. Only `feat`, `fix`, `perf`, `build`, `revert`, and breaking changes are listed. Force a version with a `Release-As: x.y.z` line in a commit body. To fix the notes for a merged change, add a `BEGIN_COMMIT_OVERRIDE` … `END_COMMIT_OVERRIDE` block with the corrected commit message to that pull request's description; edits to the release pull request description are overwritten when new commits land.
 
+### Release Please authentication
+
+Before merging the workflow change, install a dedicated private, organization-owned GitHub App only on `usegoodkey/pqc-ratchet` with write access to Contents, Issues and Pull requests. Protect `main` and review workflow changes. Configure a [workload federation policy](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app) for this repository, `.github/workflows/publish.yml`, branch `main`, event `push` only. Leave the audience at its default. Set the Actions variable `GOODKEY_RELEASE_CLIENT_ID` to the App's client ID. No App private key is needed.
+
+Release Please requires the App. A missing client ID or failed token exchange stops the job. Correct the configuration and rerun the failed push. Manual publish retries skip Release Please and cannot create a release PR.
+
+On the next eligible push, confirm that the expected App opens or updates the release PR and that Test runs on it. Verify the tag and GitHub Release on the next release. Remove the obsolete repository secret `RELEASE_TOKEN` once you confirm no other workflow consumes it. You can keep the organization setting for Actions creating and approving PRs disabled.
+
 ## License
 
 By contributing to this project, you agree that your contributions will be licensed under the MIT License.
-
-### Release Please authentication
-
-Install a private, organization-owned GitHub App on `usegoodkey/pqc-ratchet` with write access to Contents, Issues and Pull requests. Protect `main` and review workflow changes. Configure a [workload federation policy](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app) for this repository, `.github/workflows/publish.yml`, branch `main`, event `push` only. Leave the audience at its default. Set the Actions variable `GOODKEY_RELEASE_CLIENT_ID` to the App's client ID. No App private key is needed.
-
-Once enabled, authentication failures stop Release Please. Verify that the App opens or updates a release PR and that Test runs on it. After a successful release, retire the old `RELEASE_TOKEN` for this repository. Manual retries skip the App.
-
-Before activation, or if you remove the variable to roll back, Release Please uses `RELEASE_TOKEN` if present and otherwise warns and uses `GITHUB_TOKEN`. On 2026-12-08, GitHub Actions lacked permission to open a release PR here. The App uses its own permissions, so you can leave the organization setting for Actions creating and approving PRs disabled.
