@@ -128,7 +128,9 @@ Release notes live only in [GitHub Releases](https://github.com/usegoodkey/pqc-r
 
 ### Release Please authentication
 
-Before merging the workflow change, install a dedicated private, organization-owned GitHub App only on `usegoodkey/pqc-ratchet` with write access to Contents, Issues and Pull requests. Protect `main` and review workflow changes. Configure a [workload federation policy](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app) for this repository, `.github/workflows/publish.yml`, branch `main`, event `push` only. Leave the audience at its default. Set the Actions variable `GOODKEY_RELEASE_CLIENT_ID` to the App's client ID. No App private key is needed.
+Before merging the workflow change, install a dedicated private, organization-owned GitHub App only on `usegoodkey/pqc-ratchet` with write access to Contents, Issues and Pull requests. Protect `main` and require review for workflow changes. Create a dedicated `release-please` environment and restrict deployment branches to `main` only. Do not add tags or store credentials in the environment.
+
+Configure a [workload federation policy](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/creating-a-workload-federation-policy-for-a-github-app) for this repository, `.github/workflows/publish.yml`, branch `main`, event `push` only. Require the additional claim `environment` with the exact value `release-please`. Remove any broader policy that could match the same workflow without this claim. This prevents the attestation job from authenticating as the release App. Leave the audience at its default. Set the Actions variable `GOODKEY_RELEASE_CLIENT_ID` to the App's client ID. No App private key is needed.
 
 Release Please requires the App. A missing client ID or failed token exchange stops the job. Correct the configuration and rerun the failed push. Manual publish retries skip Release Please and cannot create a release PR.
 
