@@ -24,8 +24,8 @@ Signal protocol, and why each choice was made.
 
 **Why ML-KEM-768?** It is the NIST-standardised KEM (FIPS 203) at NIST security
 category 3 (comparable to AES-192). It is the closest PQC analogue to X25519 in role — both
-establish a shared
-secret from a public key. The 768 variant balances key size and security margin.
+establish a shared secret from a public key. The 768 variant balances key size and security
+margin.
 
 **Why ML-DSA-65?** It is the NIST-standardised signature scheme (FIPS 204) at NIST
 security category 3. It replaces Ed25519 for identity keys, pre-key signatures, and
