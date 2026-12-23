@@ -6,10 +6,10 @@ updates:
       interval: weekly
     # Published ranges stay as wide as they are; in-range updates only touch the lockfile.
     versioning-strategy: increase-if-necessary
-    # chore does not release. Retitle a runtime bump that users need to build(deps): or fix(deps): before the squash merge.
+    # Keep dependency updates visible to the existing release-please configuration.
     commit-message:
-      prefix: chore(deps)
-      prefix-development: chore(deps-dev)
+      prefix: build(deps)
+      prefix-development: build(deps-dev)
     groups:
       npm-minor-patch:
         applies-to: version-updates
@@ -20,19 +20,14 @@ updates:
         applies-to: security-updates
         patterns:
           - '*'
-    ignore:
-      # Majors are upgraded by hand. Security updates are not affected.
-      - dependency-name: '*'
-        update-types:
-          - version-update:semver-major
 
   - package-ecosystem: gomod
     directory: /go
     schedule:
       interval: weekly
-    # chore does not release, see the npm note above.
+    # Preserve the existing automated release path for dependency updates.
     commit-message:
-      prefix: chore(deps)
+      prefix: build(deps)
     groups:
       go-minor-patch:
         applies-to: version-updates
@@ -43,11 +38,6 @@ updates:
         applies-to: security-updates
         patterns:
           - '*'
-    ignore:
-      # Majors are upgraded by hand. Security updates are not affected.
-      - dependency-name: '*'
-        update-types:
-          - version-update:semver-major
 
   - package-ecosystem: github-actions
     directory: /
