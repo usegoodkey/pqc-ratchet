@@ -3,9 +3,9 @@
 ## What this is
 
 `pqcratchet` is a post-quantum variant of the Signal Double Ratchet and X3DH key agreement
-protocols. It replaces every classical asymmetric primitive with NIST-standardised post-quantum
-cryptography, while keeping the symmetric layer (now AES-256-GCM, HMAC-SHA-256, HKDF-SHA-256)
-unchanged — those are already quantum-safe.
+protocols. It replaces the classical asymmetric primitives with NIST-standardised post-quantum
+cryptography, with X25519 only as the second half of a hybrid KEM, while keeping the
+symmetric layer (now AES-256-GCM, HMAC-SHA-256, HKDF-SHA-256) unchanged — those are already quantum-safe.
 
 This document explains the design decisions, how the construction differs from the classical
 Signal protocol, and why each choice was made.
@@ -22,12 +22,13 @@ Signal protocol, and why each choice was made.
 | Session MAC | HMAC-SHA-256 | FIPS 198 | HMAC-SHA-256 (unchanged) |
 | KDF | HKDF-SHA-256 | RFC 5869 | HKDF-SHA-256 (unchanged) |
 
-**Why ML-KEM-768?** It is the NIST-standardised KEM (FIPS 203) at the 128-bit post-quantum
-security level. It is the closest PQC analogue to X25519 in role — both establish a shared
+**Why ML-KEM-768?** It is the NIST-standardised KEM (FIPS 203) at NIST security
+category 3 (comparable to AES-192). It is the closest PQC analogue to X25519 in role — both
+establish a shared
 secret from a public key. The 768 variant balances key size and security margin.
 
-**Why ML-DSA-65?** It is the NIST-standardised signature scheme (FIPS 204) at the 128-bit
-post-quantum security level. It replaces Ed25519 for identity keys, pre-key signatures, and
+**Why ML-DSA-65?** It is the NIST-standardised signature scheme (FIPS 204) at NIST
+security category 3. It replaces Ed25519 for identity keys, pre-key signatures, and
 the X3DH transcript signature.
 
 **Why X25519 in a hybrid?** Neither ML-KEM-768 nor any other PQC algorithm has accumulated
@@ -82,33 +83,29 @@ analysed through the NIST standardisation process.
 
 ## NIST guidance on hybrid key establishment
 
-NIST explicitly and officially permits hybrid key establishment constructions that combine a
-FIPS-approved algorithm with a non-FIPS (unapproved) algorithm, provided the FIPS-approved
-component alone satisfies the required security strength.
+**NIST SP 800-227** (September 2025), *Recommendations for Key-Encapsulation Mechanisms*, §4.6
+("Multi-Algorithm KEMs and PQ/T Hybrids"), covers schemes that combine a post-quantum KEM with
+a traditional one. It names ML-KEM with X25519 as an example, says a well-designed combination
+is secure if at least one component is, and lists approved key combiners in §4.6.2. Among them
+are the key-derivation methods of **SP 800-56C rev. 2**, which allows a "hybrid" shared secret:
+one from an approved scheme followed by one generated some other way.
 
-This is documented in **NIST SP 800-227 ipd** (Initial Public Draft, 2024), *Recommendations
-for Key-Establishment Schemes*, §4.4 ("Hybrid Key Establishment"):
+`combineKEMSecrets` has that general shape: HKDF-SHA-256 over the ML-KEM-768 secret followed by
+the X25519 secret. We know of no assessment of it, or of the rest of the protocol,
+against the requirements of either document.
 
-> A hybrid key-establishment scheme that combines an approved key-establishment scheme with a
-> non-approved scheme is permitted when the approved scheme independently provides the required
-> security strength.
+None of this makes the library FIPS-validated or compliant. Validation applies to a
+cryptographic module that a laboratory has tested, not to a choice of algorithms:
 
-The practical implication for pqcratchet: **ML-KEM-768 alone satisfies FIPS 203** at the
-128-bit post-quantum security level. X25519 is a defense-in-depth component — its presence
-does not invalidate the FIPS 203 status of the ML-KEM-768 contribution, and its absence would
-not break FIPS compliance. An attacker must break *both* components to compromise the combined
-shared secret; breaking only X25519 (possible for a large quantum computer running Shor's
-algorithm) leaves ML-KEM-768 intact.
+- The Go implementation takes ML-KEM-768 and ML-DSA-65 from `cloudflare/circl`, which is outside
+  the Go Cryptographic Module. Building with a validated version of that module does not cover
+  them.
+- With `GODEBUG=fips140=only`, key generation fails because X25519 is not allowed.
+- The TypeScript implementation uses `@noble/post-quantum` and `@noble/curves`, which are not
+  validated either.
 
-**NIST SP 800-131A rev.2** further permits non-FIPS-approved components in hybrid constructions
-provided they are used alongside, not instead of, an approved algorithm. The Signal
-Protocol's original X25519-only exchange is not FIPS-compliant in that role; the hybrid
-construction in pqcratchet is.
-
-For deployments that prohibit any non-FIPS component (e.g., certain government or regulated
-environments), X25519 can be removed from the hybrid KEM without breaking the protocol — the
-`combineKEMSecrets` function reduces to `HKDF(mlkemSS, salt, info)`. The X25519 leg exists
-for cryptographic agility and defense-in-depth, not for FIPS compliance.
+The code has no option to turn X25519 off. Removing it would change the public key and
+ciphertext sizes, and with them the wire format, in both implementations.
 
 ---
 
@@ -537,25 +534,27 @@ ciphertext across many messages as a sparse ratchet does (see "Why not a sparse 
 
 ## Relationship to PQXDH and other PQ X3DH constructions
 
-Signal deployed PQXDH (Kret, Schmidt 2023) as its production PQ X3DH replacement in September 2023. The question of why pqcratchet does not follow PQXDH has a direct answer: **FIPS compliance**.
+Signal deployed PQXDH (Kret, Schmidt 2023) as its production PQ X3DH replacement in September 2023. The question of why pqcratchet does not follow PQXDH has a direct answer: PQXDH's authentication is classical and uses a signature scheme that is not in a FIPS standard.
 
 ### Why pqcratchet does not use PQXDH
 
 PQXDH's authentication mechanism is XEdDSA, Signal's own construction for turning Curve25519
-keys into EdDSA-compatible signatures. Its key agreement uses X25519. Neither algorithm is
-FIPS-approved: NIST SP 800-186 approves the NIST curves (P-256, P-384, P-521) for key
-agreement, and FIPS 186-5 approves ECDSA and EdDSA over those curves — not Curve25519 and
-not XEdDSA. Signal does not target FIPS environments and explicitly prioritises deniability
-and Signal-client compatibility over compliance.
+keys into EdDSA-compatible signatures. FIPS 186-5 approves EdDSA with Ed25519 and Ed448 keys,
+but not XEdDSA. PQXDH's key agreement uses X25519; SP 800-186 lists Curve25519 as an alternative
+representation of a curve and does not list it for key establishment. Signal explicitly
+prioritises deniability and Signal-client compatibility.
 
-pqcratchet targets environments where FIPS compliance matters. Every asymmetric primitive
-it uses is NIST-standardised:
+Apart from X25519 in the hybrid KEM, pqcratchet uses algorithms that NIST has standardised or
+approved:
 
 - ML-KEM-768 for key encapsulation (FIPS 203)
 - ML-DSA-65 for signing and authentication (FIPS 204)
-- AES-256-GCM for symmetric encryption (FIPS 197)
-- HMAC-SHA-256 for message authentication (FIPS 198)
-- HKDF-SHA-256 for key derivation (SP 800-56C)
+- AES-256-GCM for symmetric encryption (FIPS 197, SP 800-38D)
+- HMAC-SHA-256 for message authentication (FIPS 198-1)
+- HKDF-SHA-256 for key derivation (RFC 5869, a form of the two-step method in SP 800-56C)
+
+This describes the algorithms, not this code: see "NIST guidance on hybrid key establishment"
+for why the library is not FIPS-validated.
 
 The tradeoff relative to PQXDH is explicit: pqcratchet provides post-quantum mutual
 authentication (a quantum adversary cannot forge identity keys), at the cost of deniability
@@ -565,11 +564,9 @@ still X25519/XEdDSA, which a sufficiently powerful quantum computer can attack.
 
 **Note on X25519 in the hybrid KEM combiner.** X25519 appears inside `combineKEMSecrets`
 as a conservative defence-in-depth measure: if ML-KEM-768 were ever broken, the X25519
-component would still protect the combined secret. This is the only non-FIPS primitive in
-the construction. For deployments requiring strict FIPS primitives-only, X25519 can be
-removed and the combiner reduced to pure ML-KEM-768 — the ACD19 security proof applies
-directly. Alternatively, X25519 can be replaced with P-256 (SP 800-186 approved) to
-preserve the hybrid property with only approved algorithms.
+component would still protect the combined secret. It cannot be turned off without changing the
+wire format. A version for deployments that allow only approved algorithms would have to drop
+X25519 or replace it with P-256, and would still need validated implementations of the rest.
 
 ### PQXDH: hybrid injection
 

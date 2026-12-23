@@ -156,8 +156,10 @@ All WebCrypto calls use `toBuffer()`.
 - **No ProVerif / CryptoVerif machine-checked verification** of the X3DH
   transcript or Double Ratchet. This mirrors the Go implementation's known gap
   (documented in `DESIGN.md §What is not implemented`).
-- **No audit of `@noble/post-quantum` internals.** Trail of Bits has audited this
-  library; we rely on that audit. The library is not CMVP-validated.
+- **No audit of `@noble/post-quantum` internals.** The library has not been
+  independently audited; its README lists only a self-audit by its author. It is
+  not CMVP-validated. (Corrected December 2026: this review first said that Trail
+  of Bits had audited the library.)
 - **No review of WebCrypto implementation quality** in any specific runtime
   (Node.js, browsers, Deno, Bun). We assume the runtime's WebCrypto is correct.
 

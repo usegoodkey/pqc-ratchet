@@ -12,8 +12,8 @@
 Post-quantum Double Ratchet + X3DH in Go and TypeScript.
 
 ```
-go/   — Go implementation (FIPS 203/204, circl, standard library)
-ts/   — TypeScript implementation (WebCrypto, @noble/post-quantum)
+go/   — Go implementation (cloudflare/circl, golang.org/x/crypto, standard library)
+ts/   — TypeScript implementation (WebCrypto, @noble/post-quantum, @noble/curves)
 ```
 
 Both implementations share the same binary wire format and are verified by a
@@ -27,10 +27,19 @@ Go:
 go get github.com/usegoodkey/pqc-ratchet/go@latest
 ```
 
-TypeScript:
+Until the first `go/vX.Y.Z` tag exists, `@latest` resolves to the latest commit on `main`.
+
+TypeScript: the package is not on npm yet. Build a tarball from a clone:
 
 ```bash
-npm install @usegoodkey/pqc-ratchet
+git clone https://github.com/usegoodkey/pqc-ratchet.git
+cd pqc-ratchet/ts && npm ci && npm pack
+```
+
+Then install it in your project, using the path to the tarball:
+
+```bash
+npm install /path/to/pqc-ratchet/ts/usegoodkey-pqc-ratchet-0.1.0.tgz
 ```
 
 Both share one version: release `vX.Y.Z` is tagged `go/vX.Y.Z` for the Go module.
@@ -43,7 +52,12 @@ Both share one version: release `vX.Y.Z` is tagged `go/vX.Y.Z` for the Go module
 | Key exchange | ML-KEM-768 + X25519 (hybrid) | FIPS 203 + RFC 7748 |
 | Message encryption | AES-256-GCM | FIPS 197 |
 | Message authentication | HMAC-SHA-256 | FIPS 198 |
-| KDF | HKDF-SHA-256 | SP 800-56C |
+| KDF | HKDF-SHA-256 | RFC 5869 |
+
+The last column names the specification of each algorithm. It is not a claim that this
+code is certified: neither implementation is FIPS-validated, and neither has been
+independently audited. See the [Go](go/README.md#audit-and-validation-status) and
+[TypeScript](ts/README.md#audit-and-validation-status) notes.
 
 ## Quick start
 

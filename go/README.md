@@ -6,9 +6,9 @@
 A post-quantum variant of the [Double Ratchet][dr] and [X3DH][x3dh] key agreement
 protocols, implemented in Go.
 
-This is a clean-break redesign of [2key-ratchet][2kr] that replaces all classical
-asymmetric primitives with NIST PQC standards, while keeping the symmetric ratchet
-(AES-256-GCM, HMAC-SHA-256, HKDF-SHA-256) unchanged.
+This is a clean-break redesign of [2key-ratchet][2kr] that replaces the classical
+asymmetric primitives with NIST PQC standards, keeping X25519 only as the second half of a
+hybrid KEM. Message protection uses AES-256-GCM, HMAC-SHA-256 and HKDF-SHA-256.
 
 > **Not wire-compatible with 2key-ratchet or Signal.** Both endpoints must use this
 > library.
@@ -21,53 +21,55 @@ asymmetric primitives with NIST PQC standards, while keeping the symmetric ratch
 | Key exchange (X3DH + KEM ratchet) | ML-KEM-768 + X25519 (hybrid) | FIPS 203 + RFC 7748 |
 | Message encryption | AES-256-GCM | FIPS 197 |
 | Message authentication | HMAC-SHA-256 | FIPS 198 |
-| KDF | HKDF-SHA-256 | SP 800-56C |
+| KDF | HKDF-SHA-256 | RFC 5869 |
 
-## NIST position on hybrid key establishment
+The last column names the specification of each algorithm. It is not a claim that this
+code is certified.
 
-NIST SP 800-227 ipd (2024) explicitly permits hybrid key establishment constructions that
-combine a FIPS-approved algorithm with a non-FIPS algorithm, provided the FIPS-approved
-component alone meets the required security strength:
+## Audit and validation status
 
-> A hybrid key-establishment scheme combining an approved scheme with a non-approved scheme
-> is permitted when the approved scheme independently provides the required security strength.
+- This implementation has not been independently audited.
+- It is not FIPS-validated. ML-KEM-768 and ML-DSA-65 come from `cloudflare/circl`, not from
+  the Go Cryptographic Module, so building with a validated version of that module does not
+  make this library validated.
+- It does not run in Go's strict FIPS mode: with `GODEBUG=fips140=only`, key generation
+  fails because X25519 is not allowed.
 
-**ML-KEM-768 alone satisfies FIPS 203.** X25519 is defense-in-depth — present for
-cryptographic agility, not for FIPS compliance. Its inclusion does not invalidate the
-FIPS 203 status of the ML-KEM-768 contribution. For strict FIPS-only deployments the
-X25519 leg can be removed without changing the rest of the protocol.
+## NIST guidance on hybrid key establishment
+
+[NIST SP 800-227][sp800227] (September 2025), section 4.6, describes hybrid KEMs that combine
+a post-quantum scheme with a traditional one, and gives ML-KEM with X25519 as an example.
+It also lists approved ways to combine the two secrets. This library uses the same general
+approach, but we know of no assessment of its combiner against those requirements.
+
+X25519 is there so that an attacker has to break both algorithms. It cannot be turned off:
+removing it would change the key and ciphertext sizes, and with them the wire format.
 
 ## Why not Signal's PQXDH?
 
 Signal deployed [PQXDH][pqxdh] in 2023 as their production PQ handshake. pqcratchet
-intentionally does not follow PQXDH, for one reason: **FIPS compliance**.
-
-PQXDH's authentication uses XEdDSA over X25519. Neither is FIPS-approved — NIST SP 800-186
-approves the NIST curves (P-256, P-384, P-521) for key agreement, not Curve25519, and
-XEdDSA is Signal's own construction with no FIPS standing. Signal targets consumer
-messaging where deniability and client compatibility matter; it does not target FIPS
-environments.
-
-pqcratchet uses ML-KEM-768 (FIPS 203) and ML-DSA-65 (FIPS 204) throughout. The result:
+intentionally does not follow PQXDH, because PQXDH's authentication is classical: it uses
+XEdDSA, Signal's own signature construction over Curve25519 keys, which is not in any FIPS
+standard and which a quantum adversary could forge. pqcratchet signs with ML-DSA-65
+(FIPS 204) instead.
 
 | Property | pqcratchet | PQXDH |
 |----------|-----------|-------|
-| FIPS-approved algorithms | ✓ | ✗ (XEdDSA, X25519) |
+| Signature scheme specified in a FIPS standard | ✓ (ML-DSA-65) | ✗ (XEdDSA) |
 | PQ forward secrecy | ✓ | ✓ |
 | PQ mutual authentication | ✓ | ✗ (classical only) |
 | Deniability | ✗ | ✓ |
 | Signal client interop | ✗ | ✓ |
 
-The tradeoff: pqcratchet provides full PQ security (including authentication) at the cost
-of deniability. PQXDH preserves deniability and Signal compatibility, but authentication
-remains vulnerable to a quantum adversary. For FIPS-controlled environments,
-pqcratchet's column is the right one.
+The tradeoff: pqcratchet uses post-quantum algorithms for authentication as well as key
+exchange, at the cost of deniability. PQXDH preserves deniability and Signal compatibility,
+but authentication remains vulnerable to a quantum adversary. Using standardised algorithms
+does not make either one FIPS-validated.
 
-One note: X25519 appears inside the hybrid KEM combiner as defence-in-depth against
-ML-KEM failure. It is not used for authentication. For strict FIPS-primitives-only
-deployments, X25519 can be removed (pure ML-KEM-768) or replaced with P-256.
+Both use X25519. In pqcratchet it appears only inside the hybrid KEM combiner, as
+defence-in-depth against ML-KEM failure, and not for authentication.
 
-See [DESIGN.md](DESIGN.md) for the full comparison, security proofs, and design rationale.
+See [DESIGN.md](DESIGN.md) for the full comparison, security analysis, and design rationale.
 
 ## Key and message sizes
 
@@ -194,7 +196,8 @@ No CGo. No code generation.
 
 ## Security notes
 
-This implementation has not been independently audited.
+See [Audit and validation status](#audit-and-validation-status): no independent audit, no FIPS
+validation.
 
 The X3DH construction follows Hashimoto et al. (PKC 2022), the first proven PQ-secure
 X3DH replacement under standard assumptions. The Double Ratchet follows Alwen, Coretti,
@@ -210,5 +213,6 @@ per Collins, Riepel, Tran (ACM CCS 2024).
 [dr]: https://signal.org/docs/specifications/doubleratchet/
 [x3dh]: https://signal.org/docs/specifications/x3dh/
 [pqxdh]: https://signal.org/docs/specifications/pqxdh/
+[sp800227]: https://doi.org/10.6028/NIST.SP.800-227
 [2kr]: https://github.com/PeculiarVentures/2key-ratchet
 [circl]: https://github.com/cloudflare/circl
