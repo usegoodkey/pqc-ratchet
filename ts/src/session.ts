@@ -42,6 +42,9 @@ export interface EncryptResult {
  *
  * **Low-level API:** `encryptMessage()` / `decryptMessage()` + the `marshal*`
  * functions from `wire.ts` — available for custom transports, batching, or audit.
+ *
+ * **Concurrency:** calls may overlap. The session runs them one at a time, in
+ * the order they were made.
  */
 export class Session {
   rootKey: Uint8Array;
@@ -56,6 +59,8 @@ export class Session {
   initiatorSigningKeyBytes: Uint8Array;
   responderSigningKeyBytes: Uint8Array;
 
+  #queue: Promise<unknown> = Promise.resolve();
+
   constructor(rootKey: Uint8Array, ratchetKP: HybridKEMKeyPair, ad: Uint8Array, initiatorSigningKeyBytes: Uint8Array, responderSigningKeyBytes: Uint8Array) {
     this.rootKey = rootKey;
     this.ratchetKP = ratchetKP;
@@ -64,9 +69,29 @@ export class Session {
     this.responderSigningKeyBytes = responderSigningKeyBytes;
   }
 
+  // ─── Serialisation ─────────────────────────────────────────────────────────
+
+  /**
+   * Run operations that change ratchet state one at a time, in call order.
+   * They await WebCrypto between reading and writing that state, so running
+   * two at once would let both use the same chain key. Go uses Session.mu.
+   *
+   * Not reentrant: an operation must not wait for another queued one.
+   */
+  #serialise<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.#queue.then(operation);
+    // A failure belongs to its caller; the next operation still runs.
+    this.#queue = result.catch(() => {});
+    return result;
+  }
+
   // ─── Encrypt ───────────────────────────────────────────────────────────────
 
-  async encryptMessage(plaintext: Uint8Array): Promise<EncryptResult> {
+  encryptMessage(plaintext: Uint8Array): Promise<EncryptResult> {
+    return this.#serialise(() => this.encryptInner(plaintext));
+  }
+
+  private async encryptInner(plaintext: Uint8Array): Promise<EncryptResult> {
     // Ratchet step: generate new keypair, encapsulate against remote ratchet key
     if (!this.currentStep || this.currentStep.sendingChain === null) {
       if (!this.currentStep?.remoteRatchetKey) {
@@ -135,7 +160,7 @@ export class Session {
 
   // ─── Decrypt ───────────────────────────────────────────────────────────────
 
-  async decryptMessage(
+  decryptMessage(
     counter: number,
     senderRatchetPub: Uint8Array,
     ratchetCT: Uint8Array | null,
@@ -143,16 +168,32 @@ export class Session {
     hmacSignature: Uint8Array,
     messageRaw: Uint8Array, // full inner wire bytes for HMAC verification
   ): Promise<Uint8Array> {
+    return this.#serialise(() => this.decryptOrRollBack(counter, senderRatchetPub, ratchetCT, ciphertext, hmacSignature, messageRaw));
+  }
+
+  private async decryptOrRollBack(
+    counter: number,
+    senderRatchetPub: Uint8Array,
+    ratchetCT: Uint8Array | null,
+    ciphertext: Uint8Array,
+    hmacSignature: Uint8Array,
+    messageRaw: Uint8Array,
+  ): Promise<Uint8Array> {
     // Snapshot state for rollback on failure
     const snap = this.snapshot();
+    let plaintext: Uint8Array;
 
     try {
-      const result = await this.decryptInner(counter, senderRatchetPub, ratchetCT, ciphertext, hmacSignature, messageRaw);
-      return result;
+      plaintext = await this.decryptInner(counter, senderRatchetPub, ratchetCT, ciphertext, hmacSignature, messageRaw);
     } catch (e) {
+      if (this.ratchetKP !== snap.ratchetKP) zeroKEMKeyPair(this.ratchetKP);
       this.restore(snap);
       throw e;
     }
+
+    // The message is authentic, so a key pair it replaced is no longer needed.
+    if (this.ratchetKP !== snap.ratchetKP) zeroKEMKeyPair(snap.ratchetKP);
+    return plaintext;
   }
 
   private async decryptInner(
@@ -185,10 +226,9 @@ export class Session {
       // Create new receiving chain from the ratchet CT
       const receivingChain = await this.createReceivingChain(ratchetCT);
 
-      // Zero old ratchet keypair and generate new one for next send epoch
-      const oldKP = this.ratchetKP;
+      // Replace the ratchet keypair for the next send epoch. The message is not
+      // authenticated yet, so the caller zeroes the old one once it is.
       this.ratchetKP = generateKEMKeyPair();
-      zeroKEMKeyPair(oldKP);
 
       this.currentStep = {
         remoteRatchetKey: new Uint8Array(senderRatchetPub),
@@ -260,9 +300,10 @@ export class Session {
     // Without this rotation both sides keep advertising the same ratchet pub
     // forever: the X3DH ephemeral key never changes, isNewEpoch never fires on
     // the recipient, and the ratchet is effectively stuck after the first exchange.
-    const oldKP = this.ratchetKP;
-    this.ratchetKP = generateKEMKeyPair();
-    zeroKEMKeyPair(oldKP);
+    //
+    // The swap comes last: if this step fails, the session keeps the pair the
+    // peer still encapsulates against.
+    const newKP = generateKEMKeyPair();
 
     // Encapsulate against the REMOTE's current ratchet public key.
     // The resulting ratchetCT is sent along with newRatchetPub so the recipient
@@ -270,6 +311,9 @@ export class Session {
     // our new public key to encapsulate against for their own next epoch.
     const { ciphertext: ratchetCT, sharedSecret: ss } = await encapsulate(remoteRatchetPub);
     const sendingChain = await this.advanceRootKey(ss);
+
+    zeroKEMKeyPair(this.ratchetKP);
+    this.ratchetKP = newKP;
     return { sendingChain, ratchetCT };
   }
 
@@ -297,7 +341,7 @@ export class Session {
   private snapshot(): SessionSnapshot {
     return {
       rootKey: new Uint8Array(this.rootKey),
-      ratchetKP: this.ratchetKP, // pointer snapshot — safe because we replace not mutate
+      ratchetKP: this.ratchetKP, // by reference: not zeroed until the message is authenticated
       currentStep: this.currentStep ? cloneStep(this.currentStep) : null,
       skippedKeys: new Map(this.skippedKeys),
     };
