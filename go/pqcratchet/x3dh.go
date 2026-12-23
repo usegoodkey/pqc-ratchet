@@ -114,7 +114,8 @@ type KEMInitiatorResult struct {
 
 	// EphemeralKP is Alice's ephemeral KEM keypair.
 	// EphemeralKP.Public is sent in the PreKeyMessage as the BaseKey.
-	// EphemeralKP.Private becomes Alice's initial ratchet key.
+	// EphemeralKP.Private becomes Alice's initial ratchet key. The session
+	// creation functions move it into the Session and zero it here.
 	EphemeralKP *HybridKEMKeyPair
 
 	// CT1: encap against Bob's signed pre-key (for ss1).

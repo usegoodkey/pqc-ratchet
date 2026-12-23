@@ -1,11 +1,51 @@
 version: 2
 updates:
-  - package-ecosystem: github-actions
-    directory: /
-    schedule: { interval: weekly }
-  - package-ecosystem: gomod
-    directory: /go
-    schedule: { interval: weekly }
   - package-ecosystem: npm
     directory: /ts
-    schedule: { interval: weekly }
+    schedule:
+      interval: weekly
+    # Published ranges stay as wide as they are; in-range updates only touch the lockfile.
+    versioning-strategy: increase-if-necessary
+    # Keep dependency updates visible to the existing release-please configuration.
+    commit-message:
+      prefix: build(deps)
+      prefix-development: build(deps-dev)
+    groups:
+      npm-minor-patch:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch
+      npm-security:
+        applies-to: security-updates
+        patterns:
+          - '*'
+
+  - package-ecosystem: gomod
+    directory: /go
+    schedule:
+      interval: weekly
+    # Preserve the existing automated release path for dependency updates.
+    commit-message:
+      prefix: build(deps)
+    groups:
+      go-minor-patch:
+        applies-to: version-updates
+        update-types:
+          - minor
+          - patch
+      go-security:
+        applies-to: security-updates
+        patterns:
+          - '*'
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+    groups:
+      github-actions:
+        patterns:
+          - '*'
