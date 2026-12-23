@@ -14,7 +14,7 @@
 Post-quantum Double Ratchet + X3DH in TypeScript.  
 Wire-compatible with the Go module [github.com/usegoodkey/pqc-ratchet/go](https://github.com/usegoodkey/pqc-ratchet/tree/main/go).
 
-Works in **browsers, Node.js `^20.19.0 || >=22.12.0`, Deno, and Bun** — uses only WebCrypto and `@noble/post-quantum`.
+Works in **browsers, Node.js `^20.19.0 || >=22.12.0`, Deno, and Bun** — uses only WebCrypto, `@noble/post-quantum` and `@noble/curves`.
 
 ## Algorithms
 
@@ -24,32 +24,32 @@ Works in **browsers, Node.js `^20.19.0 || >=22.12.0`, Deno, and Bun** — uses o
 | Key exchange           | ML-KEM-768 + X25519 (hybrid) | FIPS 203 + RFC 7748 |
 | Message encryption     | AES-256-GCM                  | FIPS 197            |
 | Message authentication | HMAC-SHA-256                 | FIPS 198            |
-| KDF                    | HKDF-SHA-256                 | SP 800-56C          |
+| KDF                    | HKDF-SHA-256                 | RFC 5869            |
 
-`@noble/post-quantum` is not FIPS-validated (no CMVP certificate), but is independently audited by Trail of Bits and implements FIPS 203/204 correctly. For environments requiring CMVP validation, use the Go implementation with a FIPS-validated Go crypto module.
+The last column names the specification of each algorithm. It is not a claim that this code is certified.
 
-## NIST position on hybrid key establishment
+## Audit and validation status
 
-NIST SP 800-227 ipd (2024) explicitly permits hybrid key establishment constructions that
-combine a FIPS-approved algorithm with a non-FIPS algorithm, provided the FIPS-approved
-component alone meets the required security strength:
+- This package has not been independently audited. [SECURITY_REVIEW.md](https://github.com/usegoodkey/pqc-ratchet/blob/main/ts/SECURITY_REVIEW.md) is an internal review.
+- `@noble/post-quantum`, which provides ML-KEM-768 and ML-DSA-65, has not been independently audited either. [Its README](https://github.com/paulmillr/noble-post-quantum#security) says so and lists a self-audit by its author.
+- `@noble/curves`, which provides X25519, has had independent audits of earlier versions. [Its README](https://github.com/paulmillr/noble-curves#security) lists them and their scope.
+- This package is not FIPS-validated, and neither are the `@noble` libraries. The Go implementation is not FIPS-validated either, so switching to it does not meet a FIPS validation requirement.
 
-> A hybrid key-establishment scheme combining an approved scheme with a non-approved scheme
-> is permitted when the approved scheme independently provides the required security strength.
-
-**ML-KEM-768 alone satisfies FIPS 203.** X25519 is defense-in-depth — present for
-cryptographic agility, not for FIPS compliance. Its inclusion does not invalidate the
-FIPS 203 contribution. For strict FIPS-only deployments the X25519 leg can be removed
-without changing the rest of the protocol.
-
-Note: `@noble/post-quantum` is not FIPS-validated (no CMVP certificate) but implements
-FIPS 203/204 correctly and is independently audited by Trail of Bits. For CMVP-validated
-deployments, use the Go implementation with a FIPS-validated Go crypto module.
+Key exchange combines ML-KEM-768 with X25519, so that an attacker has to break both. X25519 cannot be turned off: removing it would change the key and ciphertext sizes, and with them the wire format. The Go README covers [what NIST says about hybrids](https://github.com/usegoodkey/pqc-ratchet/blob/main/go/README.md#nist-guidance-on-hybrid-key-establishment).
 
 ## Install
 
+The package is not on npm yet. Build a tarball from a clone:
+
 ```bash
-npm install @usegoodkey/pqc-ratchet
+git clone https://github.com/usegoodkey/pqc-ratchet.git
+cd pqc-ratchet/ts && npm ci && npm pack
+```
+
+Then install it in your project, using the path to the tarball:
+
+```bash
+npm install /path/to/pqc-ratchet/ts/usegoodkey-pqc-ratchet-0.1.0.tgz
 ```
 
 ## Quick start
