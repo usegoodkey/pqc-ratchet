@@ -2,6 +2,7 @@ package pqcratchet_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -115,4 +116,57 @@ func TestConcurrentSealOpen(t *testing.T) {
 			must(t, errs[i], "Open")
 		}
 	}
+}
+
+// TestRejectedNewEpochFrame checks that a frame which starts a new epoch but
+// was not made by the peer leaves the session usable, on either side.
+func TestRejectedNewEpochFrame(t *testing.T) {
+	bob, err := pqc.GenerateIdentity(2, 1, 0)
+	must(t, err, "GenerateIdentity bob")
+	alice, bobSess, _ := openSession(t, bob)
+
+	reject := func(s *pqc.Session) {
+		t.Helper()
+		kp, err := pqc.GenerateKEMKeyPair(nil)
+		must(t, err, "GenerateKEMKeyPair")
+		ct, _, err := pqc.Encapsulate(nil, &kp.Public)
+		must(t, err, "Encapsulate")
+		inner := pqc.MarshalMessageProtocol(&pqc.ParsedMessageProtocol{
+			SenderRatchetPub: &kp.Public, RatchetCT: ct, CipherText: make([]byte, 16),
+		})
+		_, err = s.Open(pqc.MarshalSignedMessage(inner, make([]byte, 32), nil, nil, nil))
+		if !errors.Is(err, pqc.ErrHMACVerifyFailed) {
+			t.Fatalf("got %v, want ErrHMACVerifyFailed", err)
+		}
+	}
+	reject(bobSess)
+	sendRecv(t, alice, bobSess, "first")
+	reject(alice)
+	sendRecv(t, bobSess, alice, "second")
+	reject(bobSess)
+	sendRecv(t, alice, bobSess, "third")
+}
+
+// TestFailedSendStepKeepsRatchetKey checks that a send whose ratchet step
+// fails does not discard the key pair the peer still encapsulates to.
+func TestFailedSendStepKeepsRatchetKey(t *testing.T) {
+	bob, err := pqc.GenerateIdentity(2, 1, 0)
+	must(t, err, "GenerateIdentity bob")
+	alice, bobSess, _ := openSession(t, bob)
+	sendRecv(t, alice, bobSess, "first")
+	sendRecv(t, bobSess, alice, "second")
+	sendRecv(t, alice, bobSess, "third")
+
+	before := *bobSess.RatchetKP
+	remote := bobSess.CurrentStep.RemoteRatchetKey
+	invalid := new(pqc.HybridKEMPublicKey) // all-zero X25519 point is rejected
+	bobSess.CurrentStep.RemoteRatchetKey = invalid
+	if _, err := bobSess.Seal([]byte("reply")); err == nil {
+		t.Fatal("Seal to an invalid ratchet key succeeded")
+	}
+	if *bobSess.RatchetKP != before {
+		t.Fatal("a failed send replaced the ratchet key pair")
+	}
+	bobSess.CurrentStep.RemoteRatchetKey = remote
+	sendRecv(t, bobSess, alice, "reply")
 }

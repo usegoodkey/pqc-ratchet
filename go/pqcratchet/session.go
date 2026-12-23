@@ -619,14 +619,14 @@ func (s *Session) encryptMessage(plaintext []byte, r io.Reader) (*EncryptResult,
 	// generate a new KEM keypair and encapsulate against the remote ratchet key.
 	// Zero the old ratchet private key before replacing it — per X3DH spec §3.3,
 	// ephemeral private keys must be deleted after use to provide forward secrecy.
+	// The swap waits until the step has succeeded: if it fails, the session
+	// keeps the key pair the peer still encapsulates against.
+	var newKP *HybridKEMKeyPair
 	if s.CurrentStep.ReceivingChain != nil && s.CurrentStep.SendingChain == nil {
-		oldKP := s.RatchetKP
-		newKP, err := GenerateKEMKeyPair(r)
-		if err != nil {
+		var err error
+		if newKP, err = GenerateKEMKeyPair(r); err != nil {
 			return nil, fmt.Errorf("ratchet keygen: %w", err)
 		}
-		ZeroKEMKeyPair(oldKP)
-		s.RatchetKP = newKP
 	}
 
 	// Ensure we have a sending chain.
@@ -640,6 +640,10 @@ func (s *Session) encryptMessage(plaintext []byte, r io.Reader) (*EncryptResult,
 		}
 		s.CurrentStep.SendingChain = chain
 		s.CurrentStep.EpochRatchetCT = ct
+		if newKP != nil {
+			ZeroKEMKeyPair(s.RatchetKP)
+			s.RatchetKP = newKP
+		}
 	}
 
 	// Step the symmetric chain.
