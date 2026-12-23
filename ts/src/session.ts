@@ -43,6 +43,9 @@ export interface EncryptResult {
  *
  * **Low-level API:** `encryptMessage()` / `decryptMessage()` + the `marshal*`
  * functions from `wire.ts` — available for custom transports, batching, or audit.
+ *
+ * **Concurrency:** calls may overlap. The session runs them one at a time, in
+ * the order they were made.
  */
 export class Session {
   rootKey: Uint8Array;
@@ -66,6 +69,9 @@ export class Session {
   // Backs exportKeyingMaterial(); fixed for the life of the session.
   #exporterSecret: Uint8Array;
 
+  // Settles when the last queued state change has finished; never rejects.
+  #queue: Promise<unknown> = Promise.resolve();
+
   constructor(
     rootKey: Uint8Array,
     ratchetKP: HybridKEMKeyPair,
@@ -84,6 +90,22 @@ export class Session {
     this.transcriptHash = transcriptHash;
     this.sessionContext = sessionContext;
     this.#exporterSecret = exporterSecret;
+  }
+
+  // ─── Serialisation ─────────────────────────────────────────────────────────
+
+  /**
+   * Run operations that change ratchet state one at a time, in call order.
+   * They await WebCrypto between reading and writing that state, so running
+   * two at once would let both use the same chain key. Go uses Session.mu.
+   *
+   * Not reentrant: an operation must not wait for another queued one.
+   */
+  #serialise<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.#queue.then(operation);
+    // A failure belongs to its caller; the next operation still runs.
+    this.#queue = result.catch(() => {});
+    return result;
   }
 
   // ─── Exporter ──────────────────────────────────────────────────────────────
@@ -110,7 +132,11 @@ export class Session {
 
   // ─── Encrypt ───────────────────────────────────────────────────────────────
 
-  async encryptMessage(plaintext: Uint8Array): Promise<EncryptResult> {
+  encryptMessage(plaintext: Uint8Array): Promise<EncryptResult> {
+    return this.#serialise(() => this.encryptInner(plaintext));
+  }
+
+  private async encryptInner(plaintext: Uint8Array): Promise<EncryptResult> {
     // Ratchet step: generate new keypair, encapsulate against remote ratchet key
     if (!this.currentStep || this.currentStep.sendingChain === null) {
       if (!this.currentStep?.remoteRatchetKey) {
@@ -179,13 +205,24 @@ export class Session {
 
   // ─── Decrypt ───────────────────────────────────────────────────────────────
 
-  async decryptMessage(
+  decryptMessage(
     counter: number,
     senderRatchetPub: Uint8Array,
     ratchetCT: Uint8Array | null,
     ciphertext: Uint8Array,
     hmacSignature: Uint8Array,
     messageRaw: Uint8Array, // full inner wire bytes for HMAC verification
+  ): Promise<Uint8Array> {
+    return this.#serialise(() => this.decryptOrRollBack(counter, senderRatchetPub, ratchetCT, ciphertext, hmacSignature, messageRaw));
+  }
+
+  private async decryptOrRollBack(
+    counter: number,
+    senderRatchetPub: Uint8Array,
+    ratchetCT: Uint8Array | null,
+    ciphertext: Uint8Array,
+    hmacSignature: Uint8Array,
+    messageRaw: Uint8Array,
   ): Promise<Uint8Array> {
     // Snapshot state for rollback on failure
     const snap = this.snapshot();

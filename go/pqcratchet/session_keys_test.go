@@ -1,6 +1,9 @@
 package pqcratchet_test
 
 import (
+	"bytes"
+	"fmt"
+	"sync"
 	"testing"
 
 	pqc "github.com/usegoodkey/pqc-ratchet/go/pqcratchet"
@@ -69,5 +72,47 @@ func TestInitiatorResultDoesNotAliasSession(t *testing.T) {
 	_, _, result = openSession(t, bob)
 	if result.EphemeralKP.Private != (pqc.HybridKEMPrivateKey{}) {
 		t.Fatal("result still holds the ephemeral private key")
+	}
+}
+
+// TestConcurrentSealOpen checks that a Session may be shared by goroutines:
+// every frame has its own counter and opens, including on the first message.
+func TestConcurrentSealOpen(t *testing.T) {
+	bob, err := pqc.GenerateIdentity(2, 1, 0)
+	must(t, err, "GenerateIdentity bob")
+	alice, bobSess, _ := openSession(t, bob)
+
+	const n = 16
+	for _, dir := range []struct{ from, to *pqc.Session }{{alice, bobSess}, {bobSess, alice}} {
+		frames := make([][]byte, n)
+		errs := make([]error, n)
+		var wg sync.WaitGroup
+		for i := range n {
+			wg.Go(func() { frames[i], errs[i] = dir.from.Seal([]byte{byte(i)}) })
+		}
+		wg.Wait()
+		seen := make(map[uint32]bool)
+		for i := range n {
+			must(t, errs[i], "Seal")
+			sm, err := pqc.UnmarshalSignedMessage(frames[i])
+			must(t, err, "UnmarshalSignedMessage")
+			seen[sm.Message.Counter] = true
+		}
+		if len(seen) != n {
+			t.Fatalf("%d distinct counters for %d frames", len(seen), n)
+		}
+		for i := range n {
+			wg.Go(func() {
+				pt, err := dir.to.Open(frames[i])
+				if err == nil && !bytes.Equal(pt, []byte{byte(i)}) {
+					err = fmt.Errorf("got %x", pt)
+				}
+				errs[i] = err
+			})
+		}
+		wg.Wait()
+		for i := range n {
+			must(t, errs[i], "Open")
+		}
 	}
 }
