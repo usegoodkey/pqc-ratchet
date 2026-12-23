@@ -199,6 +199,12 @@ func createSessionInitiator(identity *Identity, bundle *PreKeyBundle, sessionCon
 	// AD = Encode(IKA) || Encode(IKB) || th: initiator exchange key first.
 	ad := buildAD(&identity.ExchangeKey.Public, bundle.IdentityExchangePub, result.TranscriptHash)
 
+	// The session owns its ratchet key pair. Move the ephemeral private key
+	// into it and clear the one in the result, so no copy outlives the first
+	// ratchet step (X3DH spec §3.3).
+	ratchetKP := *result.EphemeralKP
+	ZeroKEMKeyPair(result.EphemeralKP)
+
 	sess := &Session{
 		Identity: identity,
 		RemoteIdentity: &RemoteIdentity{
@@ -208,13 +214,10 @@ func createSessionInitiator(identity *Identity, bundle *PreKeyBundle, sessionCon
 			Thumbprint:       Thumbprint(responderSigningPubBytes),
 		},
 		RootKey: cloneBytes(result.RootKey),
-		// Alice's ephemeral keypair is also the initial ratchet keypair.
-		// Per X3DH spec §3.3, the ephemeral private key must be deleted after
-		// SK is computed. Here it is retained only as RatchetKP for the first
-		// ratchet step. The caller MUST call ZeroKEMKeyPair(result.EphemeralKP)
-		// after CreateSessionInitiator returns to clear the copy in the result.
-		// The ratchet will overwrite RatchetKP on the first sending step.
-		RatchetKP: result.EphemeralKP,
+		// Alice's ephemeral keypair is also the initial ratchet keypair. The
+		// ratchet zeroes and replaces it when she first sends after receiving
+		// from Bob.
+		RatchetKP: &ratchetKP,
 		CurrentStep: &KEMRatchetStep{
 			// Bob's signed pre-key is Alice's initial remote ratchet key.
 			RemoteRatchetKey: bundle.SignedPreKeyPub,
@@ -357,6 +360,11 @@ func CreateSessionResponder(identity *Identity, msg *PreKeyMessage) (*Session, e
 	// msg.IdentityExchangePub is Alice's IKA; identity.ExchangeKey.Public is Bob's IKB.
 	ad := buildAD(msg.IdentityExchangePub, &ownExchangePub, x3dh.TranscriptHash)
 
+	// The ratchet zeroes RatchetKP when it replaces it, so the session needs
+	// its own copy: the identity's signed pre-key stays in use for other
+	// initiators until the application rotates it.
+	ratchetKP := *signedPreKP
+
 	sess := &Session{
 		Identity: identity,
 		RemoteIdentity: &RemoteIdentity{
@@ -366,8 +374,8 @@ func CreateSessionResponder(identity *Identity, msg *PreKeyMessage) (*Session, e
 			Thumbprint:       Thumbprint(initiatorSigningPubBytes),
 		},
 		RootKey: x3dh.RootKey,
-		// Bob's initial ratchet KP is the signed pre-key he already holds.
-		RatchetKP: signedPreKP,
+		// Bob's initial ratchet KP is a copy of the signed pre-key.
+		RatchetKP: &ratchetKP,
 		CurrentStep: &KEMRatchetStep{
 			// Alice's ephemeral KEM public key (BaseKey) is Bob's initial remote ratchet key.
 			RemoteRatchetKey: msg.BaseKey,

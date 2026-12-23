@@ -249,7 +249,10 @@ export async function createSessionResponder(responderIdentity: Identity, msg: P
 
   const session = new Session(
     x3dh.rootKey,
-    signedPreKP, // Bob's initial ratchet KP = the signed pre-key used in X3DH
+    // Bob's initial ratchet KP = a copy of the signed pre-key used in X3DH. The
+    // ratchet zeroes this pair when it replaces it, and the identity's own pair
+    // stays in use for other initiators.
+    { publicKey: new Uint8Array(signedPreKP.publicKey), privateKey: new Uint8Array(signedPreKP.privateKey) },
     ad,
     msg.identitySigningPub,
     responderIdentity.signingKey.publicKey,
