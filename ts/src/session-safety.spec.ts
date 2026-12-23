@@ -3,7 +3,19 @@
  */
 
 import { expect, test } from "vitest";
-import { generateIdentity, createSessionInitiator, createSessionResponder, unmarshalSignedMessage, type Identity, type Session } from "./index.js";
+import {
+  generateIdentity,
+  createSessionInitiator,
+  createSessionResponder,
+  generateKEMKeyPair,
+  encapsulate,
+  marshalMessageProtocol,
+  marshalSignedMessage,
+  unmarshalSignedMessage,
+  ERR_HMAC_VERIFY_FAILED,
+  type Identity,
+  type Session,
+} from "./index.js";
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const dec = (b: Uint8Array) => new TextDecoder().decode(b);
@@ -111,4 +123,53 @@ test("a failed call does not block or fail the calls queued behind it", async ()
   const results = await Promise.allSettled([bobSess.open(bad), bobSess.open(good), bobSess.open(good), bobSess.seal(enc("reply"))]);
   expect(results.map((r) => r.status)).toEqual(["rejected", "fulfilled", "rejected", "fulfilled"]);
   expect(dec(await aliceSess.open((results[3] as PromiseFulfilledResult<Uint8Array>).value))).toBe("reply");
+}, 30_000);
+
+// ─── Rollback ────────────────────────────────────────────────────────────────
+
+/** A well-formed frame that starts a new epoch but was not made by the peer. */
+async function unauthenticatedFrame(): Promise<Uint8Array> {
+  const kp = generateKEMKeyPair();
+  const { ciphertext: ratchetCT } = await encapsulate(kp.publicKey);
+  const inner = marshalMessageProtocol({ counter: 0, senderRatchetPub: kp.publicKey, ratchetCT, ciphertext: new Uint8Array(16) });
+  return marshalSignedMessage(inner, new Uint8Array(32));
+}
+
+test("a rejected new-epoch frame leaves the session usable", async () => {
+  const { aliceSess, bobSess } = await openSession(await generateIdentity(2, 1, 0));
+
+  // Before the responder's first message, then on both sides mid-session.
+  await expect(bobSess.open(await unauthenticatedFrame())).rejects.toThrow(ERR_HMAC_VERIFY_FAILED);
+  await roundTrip(aliceSess, bobSess, "first");
+  await expect(aliceSess.open(await unauthenticatedFrame())).rejects.toThrow(ERR_HMAC_VERIFY_FAILED);
+  await roundTrip(bobSess, aliceSess, "second");
+  await expect(bobSess.open(await unauthenticatedFrame())).rejects.toThrow(ERR_HMAC_VERIFY_FAILED);
+  await roundTrip(aliceSess, bobSess, "third");
+  await roundTrip(bobSess, aliceSess, "fourth");
+}, 30_000);
+
+test("an accepted new-epoch frame zeroes the replaced private key", async () => {
+  const { aliceSess, bobSess } = await openSession(await generateIdentity(2, 1, 0));
+  const replaced = bobSess.ratchetKP;
+  await roundTrip(aliceSess, bobSess, "first");
+  expect(bobSess.ratchetKP).not.toBe(replaced);
+  expect(replaced.privateKey.every((b) => b === 0)).toBe(true);
+}, 30_000);
+
+test("a failed ratchet step on send keeps the current key pair", async () => {
+  const { aliceSess, bobSess } = await openSession(await generateIdentity(2, 1, 0));
+  await roundTrip(aliceSess, bobSess, "first");
+  const next = await aliceSess.seal(enc("second"));
+
+  const step = bobSess.currentStep!;
+  const remote = step.remoteRatchetKey;
+  const current = bobSess.ratchetKP;
+  step.remoteRatchetKey = new Uint8Array(remote.length).fill(0xff); // not a valid ML-KEM key
+  await expect(bobSess.seal(enc("reply"))).rejects.toThrow();
+  expect(bobSess.ratchetKP).toBe(current);
+  expect(current.privateKey.some((b) => b !== 0)).toBe(true);
+
+  step.remoteRatchetKey = remote;
+  expect(dec(await bobSess.open(next))).toBe("second");
+  await roundTrip(bobSess, aliceSess, "reply");
 }, 30_000);
