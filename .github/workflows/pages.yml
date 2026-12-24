@@ -21,3 +21,403 @@ jobs:
           test "$(cat docs/CNAME)" = 'pqc-ratchet.peculiarventures.com'
           bash docs/check.sh
           sha256sum docs/index.html docs/CNAME >> "$GITHUB_STEP_SUMMARY"
+
+
+  package-pages:
+    needs: validate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      id: ${{ steps.upload.outputs.artifact-id }}
+      zip-digest: ${{ steps.upload.outputs.artifact-digest }}
+      tar-digest: ${{ steps.tar.outputs.digest }}
+      name: ${{ steps.tar.outputs.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Exercise artifact validation regressions
+        run: python3 .github/tests/test_pages_evidence.py
+      # Same Jekyll image observed in the native Pages build, pinned by digest.
+      - name: Build Jekyll site
+        uses: docker://ghcr.io/actions/jekyll-build-pages@sha256:6791ebfd912185ed59bfb5fb102664fa872496b79f87ff8b9cfba292a7345041
+        env:
+          INPUT_SOURCE: ./docs
+          INPUT_DESTINATION: ./docs/_site
+          INPUT_FUTURE: 'false'
+          INPUT_BUILD_REVISION: ${{ github.sha }}
+          INPUT_VERBOSE: 'true'
+          INPUT_TOKEN: ${{ github.token }}
+      - name: Package exact Pages tar
+        id: tar
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -d docs/_site
+          test -z "$(find docs/_site ! -type d ! -type f -print -quit)"
+          tar --dereference --hard-dereference --directory docs/_site --exclude=.git --exclude=.github -cf "$RUNNER_TEMP/artifact.tar" .
+          python3 .github/pages_evidence.py --archive "$RUNNER_TEMP/artifact.tar" --docs docs --source "$GITHUB_SHA" --output "$RUNNER_TEMP/preupload-inventory"
+          echo "digest=$(sha256sum "$RUNNER_TEMP/artifact.tar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "name=github-pages-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: upload
+        with:
+          name: ${{ steps.tar.outputs.name }}
+          path: ${{ runner.temp }}/artifact.tar
+          if-no-files-found: error
+          retention-days: 90
+
+  pages-inventory:
+    needs: package-pages
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      id: ${{ steps.upload.outputs.artifact-id }}
+      manifest: ${{ steps.manifest.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Download and verify the immutable Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.package-pages.outputs.id }}
+          ARTIFACT_NAME: ${{ needs.package-pages.outputs.name }}
+          ZIP_DIGEST: ${{ needs.package-pages.outputs.zip-digest }}
+          TAR_DIGEST: ${{ needs.package-pages.outputs.tar-digest }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$ZIP_DIGEST" =~ ^[a-f0-9]{64}$ && "$TAR_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          test "$ARTIFACT_NAME" = "github-pages-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" |
+            jq -e --arg id "$ARTIFACT_ID" --arg run "$GITHUB_RUN_ID" --arg name "$ARTIFACT_NAME" --arg digest "sha256:$ZIP_DIGEST" '
+              (.id | tostring) == $id and (.workflow_run.id | tostring) == $run
+              and .name == $name and .expired == false and .digest == $digest' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT_NAME" |
+            jq -e --arg id "$ARTIFACT_ID" '.total_count == 1 and (.artifacts[0].id | tostring) == $id' >/dev/null
+          curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" \
+            -o "$RUNNER_TEMP/pages.zip"
+          printf '%s  %s\n' "$ZIP_DIGEST" "$RUNNER_TEMP/pages.zip" | sha256sum --check --strict
+          test "$(unzip -Z1 "$RUNNER_TEMP/pages.zip")" = artifact.tar
+          unzip -p "$RUNNER_TEMP/pages.zip" artifact.tar > "$RUNNER_TEMP/artifact.tar"
+          printf '%s  %s\n' "$TAR_DIGEST" "$RUNNER_TEMP/artifact.tar" | sha256sum --check --strict
+      - name: Inventory actual deployment tar and bind original source
+        env:
+          ZIP_DIGEST: ${{ needs.package-pages.outputs.zip-digest }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 .github/pages_evidence.py --archive "$RUNNER_TEMP/pages.zip" --zip-digest "$ZIP_DIGEST" --docs docs --source "$GITHUB_SHA" --output "$RUNNER_TEMP/pages-inventory"
+      - name: Bind inventory to this build
+        id: manifest
+        working-directory: ${{ runner.temp }}/pages-inventory
+        run: |
+          set -euo pipefail
+          sha256sum pages-payload.cdx.json pages-build-record.json > SHA256SUMS
+          echo "digest=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: upload
+        with:
+          name: pages-inventory-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pages-inventory/
+          if-no-files-found: error
+          retention-days: 90
+
+  # No source checkout or project code in the identity-bearing job.
+  attest-pages:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: [package-pages, pages-inventory]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    outputs:
+      id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Download and verify the immutable Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.package-pages.outputs.id }}
+          ARTIFACT_NAME: ${{ needs.package-pages.outputs.name }}
+          ZIP_DIGEST: ${{ needs.package-pages.outputs.zip-digest }}
+          TAR_DIGEST: ${{ needs.package-pages.outputs.tar-digest }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$ZIP_DIGEST" =~ ^[a-f0-9]{64}$ && "$TAR_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          test "$ARTIFACT_NAME" = "github-pages-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" |
+            jq -e --arg id "$ARTIFACT_ID" --arg run "$GITHUB_RUN_ID" --arg name "$ARTIFACT_NAME" --arg digest "sha256:$ZIP_DIGEST" '
+              (.id | tostring) == $id and (.workflow_run.id | tostring) == $run
+              and .name == $name and .expired == false and .digest == $digest' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT_NAME" |
+            jq -e --arg id "$ARTIFACT_ID" '.total_count == 1 and (.artifacts[0].id | tostring) == $id' >/dev/null
+          curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" \
+            -o "$RUNNER_TEMP/pages.zip"
+          printf '%s  %s\n' "$ZIP_DIGEST" "$RUNNER_TEMP/pages.zip" | sha256sum --check --strict
+          test "$(unzip -Z1 "$RUNNER_TEMP/pages.zip")" = artifact.tar
+          unzip -p "$RUNNER_TEMP/pages.zip" artifact.tar > "$RUNNER_TEMP/artifact.tar"
+          printf '%s  %s\n' "$TAR_DIGEST" "$RUNNER_TEMP/artifact.tar" | sha256sum --check --strict
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.pages-inventory.outputs.id }}
+          path: ${{ runner.temp }}/pages-inventory
+          merge-multiple: true
+      - name: Verify bound evidence
+        env:
+          MANIFEST: ${{ needs.pages-inventory.outputs.manifest }}
+          TAR_DIGEST: ${{ needs.package-pages.outputs.tar-digest }}
+        working-directory: ${{ runner.temp }}/pages-inventory
+        run: |
+          set -euo pipefail
+          [[ "$MANIFEST" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  SHA256SUMS\n' "$MANIFEST" | sha256sum --check --strict
+          sha256sum pages-payload.cdx.json pages-build-record.json | cmp - SHA256SUMS
+          jq -e --arg sha "$TAR_DIGEST" '.metadata.component.hashes == [{"alg":"SHA-256","content":$sha}]' pages-payload.cdx.json >/dev/null
+          jq -e --arg sha "$TAR_DIGEST" --arg source "$GITHUB_SHA" '.subject.sha256 == $sha and .source == $source' pages-build-record.json >/dev/null
+      - name: Sign build provenance
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: artifact.tar
+          subject-digest: sha256:${{ needs.package-pages.outputs.tar-digest }}
+      - name: Sign actual payload inventory
+        id: payload
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: artifact.tar
+          subject-digest: sha256:${{ needs.package-pages.outputs.tar-digest }}
+          sbom-path: ${{ runner.temp }}/pages-inventory/pages-payload.cdx.json
+      - name: Sign build record
+        id: record
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: artifact.tar
+          subject-digest: sha256:${{ needs.package-pages.outputs.tar-digest }}
+          predicate-type: https://usegoodkey.github.io/predicates/pages-build-record/v1
+          predicate-path: ${{ runner.temp }}/pages-inventory/pages-build-record.json
+      - name: Retain signed bundles
+        env:
+          PROVENANCE: ${{ steps.provenance.outputs.bundle-path }}
+          PAYLOAD: ${{ steps.payload.outputs.bundle-path }}
+          RECORD: ${{ steps.record.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/pages-attestations"
+          for bundle in "$PROVENANCE" "$PAYLOAD" "$RECORD"; do test -s "$bundle"; done
+          cp "$PROVENANCE" "$RUNNER_TEMP/pages-attestations/provenance.jsonl"
+          cp "$PAYLOAD" "$RUNNER_TEMP/pages-attestations/payload.jsonl"
+          cp "$RECORD" "$RUNNER_TEMP/pages-attestations/record.jsonl"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        id: upload
+        with:
+          name: pages-attestations-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pages-attestations/
+          if-no-files-found: error
+          retention-days: 90
+
+  verify-pages:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: [package-pages, pages-inventory, attest-pages]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+      pages: read
+    outputs:
+      source: ${{ steps.source.outputs.type }}
+    steps:
+      - name: Download and verify the immutable Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.package-pages.outputs.id }}
+          ARTIFACT_NAME: ${{ needs.package-pages.outputs.name }}
+          ZIP_DIGEST: ${{ needs.package-pages.outputs.zip-digest }}
+          TAR_DIGEST: ${{ needs.package-pages.outputs.tar-digest }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$ZIP_DIGEST" =~ ^[a-f0-9]{64}$ && "$TAR_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          test "$ARTIFACT_NAME" = "github-pages-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" |
+            jq -e --arg id "$ARTIFACT_ID" --arg run "$GITHUB_RUN_ID" --arg name "$ARTIFACT_NAME" --arg digest "sha256:$ZIP_DIGEST" '
+              (.id | tostring) == $id and (.workflow_run.id | tostring) == $run
+              and .name == $name and .expired == false and .digest == $digest' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT_NAME" |
+            jq -e --arg id "$ARTIFACT_ID" '.total_count == 1 and (.artifacts[0].id | tostring) == $id' >/dev/null
+          curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" \
+            -o "$RUNNER_TEMP/pages.zip"
+          printf '%s  %s\n' "$ZIP_DIGEST" "$RUNNER_TEMP/pages.zip" | sha256sum --check --strict
+          test "$(unzip -Z1 "$RUNNER_TEMP/pages.zip")" = artifact.tar
+          unzip -p "$RUNNER_TEMP/pages.zip" artifact.tar > "$RUNNER_TEMP/artifact.tar"
+          printf '%s  %s\n' "$TAR_DIGEST" "$RUNNER_TEMP/artifact.tar" | sha256sum --check --strict
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.pages-inventory.outputs.id }}
+          path: ${{ runner.temp }}/pages-inventory
+          merge-multiple: true
+      - name: Verify bound evidence
+        env:
+          MANIFEST: ${{ needs.pages-inventory.outputs.manifest }}
+          TAR_DIGEST: ${{ needs.package-pages.outputs.tar-digest }}
+        working-directory: ${{ runner.temp }}/pages-inventory
+        run: |
+          set -euo pipefail
+          [[ "$MANIFEST" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  SHA256SUMS\n' "$MANIFEST" | sha256sum --check --strict
+          sha256sum pages-payload.cdx.json pages-build-record.json | cmp - SHA256SUMS
+          jq -e --arg sha "$TAR_DIGEST" '.metadata.component.hashes == [{"alg":"SHA-256","content":$sha}]' pages-payload.cdx.json >/dev/null
+          jq -e --arg sha "$TAR_DIGEST" --arg source "$GITHUB_SHA" '.subject.sha256 == $sha and .source == $source' pages-build-record.json >/dev/null
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.attest-pages.outputs.id }}
+          path: ${{ runner.temp }}/pages-attestations
+          merge-multiple: true
+      - name: Verify native and retained signatures and exact predicates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: ${{ runner.temp }}/pages-inventory
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/artifact.tar"
+          bundles="$RUNNER_TEMP/pages-attestations"
+          policy=(--repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/pages.yml"
+            --source-digest "$GITHUB_SHA" --source-ref refs/heads/main --deny-self-hosted-runners)
+          verify() {
+            gh attestation verify "$artifact" "${policy[@]}" --bundle "$bundles/$1.jsonl" --predicate-type "$2"
+            gh attestation verify "$artifact" "${policy[@]}" --predicate-type "$2"
+          }
+          verify provenance https://slsa.dev/provenance/v1
+          verify payload https://cyclonedx.org/bom
+          verify record https://usegoodkey.github.io/predicates/pages-build-record/v1
+          for pair in payload:pages-payload.cdx.json record:pages-build-record.json; do
+            jq -er '.dsseEnvelope.payload' "$bundles/${pair%%:*}.jsonl" | base64 -d | jq -cS '.predicate' > "$RUNNER_TEMP/signed.json"
+            jq -cS . "${pair#*:}" > "$RUNNER_TEMP/expected.json"
+            cmp "$RUNNER_TEMP/signed.json" "$RUNNER_TEMP/expected.json"
+          done
+      - name: Observe Pages publishing source (no mutation)
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          config="$(gh api "repos/$GITHUB_REPOSITORY/pages")"
+          jq -e '.cname == "pqc-ratchet.peculiarventures.com" and .https_enforced == true' <<< "$config" >/dev/null
+          source="$(jq -er '.build_type' <<< "$config")"
+          case "$source" in
+            legacy) jq -e '.source.branch == "main" and .source.path == "/docs"' <<< "$config" >/dev/null ;;
+            workflow) ;;
+            *) exit 1 ;;
+          esac
+          echo "type=$source" >> "$GITHUB_OUTPUT"
+          echo "Verified signed deployment artifact; Pages source is $source." >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-pages:
+    # Before the controlled source switch, legacy Pages remains the publisher.
+    if: github.ref == 'refs/heads/main' && needs.verify-pages.outputs.source == 'workflow'
+    needs: [package-pages, pages-inventory, attest-pages, verify-pages]
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: pages-deployment
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      actions: read
+      attestations: read
+      pages: write
+      id-token: write
+    steps:
+      - name: Download and verify the immutable Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.package-pages.outputs.id }}
+          ARTIFACT_NAME: ${{ needs.package-pages.outputs.name }}
+          ZIP_DIGEST: ${{ needs.package-pages.outputs.zip-digest }}
+          TAR_DIGEST: ${{ needs.package-pages.outputs.tar-digest }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$ZIP_DIGEST" =~ ^[a-f0-9]{64}$ && "$TAR_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          test "$ARTIFACT_NAME" = "github-pages-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" |
+            jq -e --arg id "$ARTIFACT_ID" --arg run "$GITHUB_RUN_ID" --arg name "$ARTIFACT_NAME" --arg digest "sha256:$ZIP_DIGEST" '
+              (.id | tostring) == $id and (.workflow_run.id | tostring) == $run
+              and .name == $name and .expired == false and .digest == $digest' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT_NAME" |
+            jq -e --arg id "$ARTIFACT_ID" '.total_count == 1 and (.artifacts[0].id | tostring) == $id' >/dev/null
+          curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" \
+            -o "$RUNNER_TEMP/pages.zip"
+          printf '%s  %s\n' "$ZIP_DIGEST" "$RUNNER_TEMP/pages.zip" | sha256sum --check --strict
+          test "$(unzip -Z1 "$RUNNER_TEMP/pages.zip")" = artifact.tar
+          unzip -p "$RUNNER_TEMP/pages.zip" artifact.tar > "$RUNNER_TEMP/artifact.tar"
+          printf '%s  %s\n' "$TAR_DIGEST" "$RUNNER_TEMP/artifact.tar" | sha256sum --check --strict
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.pages-inventory.outputs.id }}
+          path: ${{ runner.temp }}/pages-inventory
+          merge-multiple: true
+      - name: Verify bound evidence
+        env:
+          MANIFEST: ${{ needs.pages-inventory.outputs.manifest }}
+          TAR_DIGEST: ${{ needs.package-pages.outputs.tar-digest }}
+        working-directory: ${{ runner.temp }}/pages-inventory
+        run: |
+          set -euo pipefail
+          [[ "$MANIFEST" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  SHA256SUMS\n' "$MANIFEST" | sha256sum --check --strict
+          sha256sum pages-payload.cdx.json pages-build-record.json | cmp - SHA256SUMS
+          jq -e --arg sha "$TAR_DIGEST" '.metadata.component.hashes == [{"alg":"SHA-256","content":$sha}]' pages-payload.cdx.json >/dev/null
+          jq -e --arg sha "$TAR_DIGEST" --arg source "$GITHUB_SHA" '.subject.sha256 == $sha and .source == $source' pages-build-record.json >/dev/null
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.attest-pages.outputs.id }}
+          path: ${{ runner.temp }}/pages-attestations
+          merge-multiple: true
+      - name: Verify native and retained signatures and exact predicates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: ${{ runner.temp }}/pages-inventory
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/artifact.tar"
+          bundles="$RUNNER_TEMP/pages-attestations"
+          policy=(--repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/pages.yml"
+            --source-digest "$GITHUB_SHA" --source-ref refs/heads/main --deny-self-hosted-runners)
+          verify() {
+            gh attestation verify "$artifact" "${policy[@]}" --bundle "$bundles/$1.jsonl" --predicate-type "$2"
+            gh attestation verify "$artifact" "${policy[@]}" --predicate-type "$2"
+          }
+          verify provenance https://slsa.dev/provenance/v1
+          verify payload https://cyclonedx.org/bom
+          verify record https://usegoodkey.github.io/predicates/pages-build-record/v1
+          for pair in payload:pages-payload.cdx.json record:pages-build-record.json; do
+            jq -er '.dsseEnvelope.payload' "$bundles/${pair%%:*}.jsonl" | base64 -d | jq -cS '.predicate' > "$RUNNER_TEMP/signed.json"
+            jq -cS . "${pair#*:}" > "$RUNNER_TEMP/expected.json"
+            cmp "$RUNNER_TEMP/signed.json" "$RUNNER_TEMP/expected.json"
+          done
+      - name: Confirm current protected main and Pages configuration
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/pages" |
+            jq -e '.build_type == "workflow" and .cname == "pqc-ratchet.peculiarventures.com" and .https_enforced == true' >/dev/null
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deployment
+        with:
+          artifact_name: ${{ needs.package-pages.outputs.name }}

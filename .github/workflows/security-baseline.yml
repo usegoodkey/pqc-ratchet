@@ -105,4 +105,4 @@ jobs:
           name: source-sbom-${{ github.sha }}
           path: ${{ runner.temp }}/source.cdx.json
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 90
