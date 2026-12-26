@@ -29,6 +29,7 @@ async function openSession(bob: Identity) {
     registrationId: bob.id,
     identitySigningPub: bob.signingKey.publicKey,
     identityExchangePub: bob.exchangeKey.publicKey,
+    exchangeKeySig: bob.exchangeKeySignature,
     signedPreKeyPub: bob.signedPreKeys[0].publicKey,
     signedPreKeyIndex: 0,
     signedPreKeySig: bob.signedPreKeySigs[0],

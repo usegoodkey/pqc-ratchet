@@ -63,6 +63,7 @@ func runTSInitiator(t *testing.T, node, script string, bob *pqc.Identity, opk in
 		"registrationId":      b.RegistrationID,
 		"identitySigningPub":  hex.EncodeToString(b.SigningPub[:]),
 		"identityExchangePub": hex.EncodeToString(b.ExchangePub[:]),
+		"exchangeKeySig":      hex.EncodeToString(b.ExchangeKeySig[:]),
 		"signedPreKeyPub":     hex.EncodeToString(b.SignedPreKeyPub[:]),
 		"signedPreKeyIndex":   b.SignedPreKeyIndex,
 		"signedPreKeySig":     hex.EncodeToString(b.SignedPreKeySig[:]),

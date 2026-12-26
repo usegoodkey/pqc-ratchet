@@ -34,6 +34,7 @@ function bundleFor(id: Identity, withOPK = true): PreKeyBundle {
     registrationId: id.id,
     identitySigningPub: id.signingKey.publicKey,
     identityExchangePub: id.exchangeKey.publicKey,
+    exchangeKeySig: id.exchangeKeySignature,
     signedPreKeyPub: id.signedPreKeys[0].publicKey,
     signedPreKeyIndex: 0,
     signedPreKeySig: id.signedPreKeySigs[0],
@@ -254,4 +255,16 @@ test("sessions with the same identities and empty context have distinct ADs", as
   const s1 = await createSessionInitiator(alice, bundleFor(bob, false));
   const s2 = await createSessionInitiator(alice, bundleFor(bob, false));
   expect(s1.session.ad).not.toEqual(s2.session.ad);
+});
+
+test("a bundle whose exchange key the identity key did not sign is rejected", async () => {
+  const alice = await generateIdentity(1, 0, 0);
+  const bob = await generateIdentity(2, 1, 0);
+  const mallory = await generateIdentity(3, 1, 0);
+  const bundle = bundleFor(bob, false);
+  const { publicKey } = mallory.exchangeKey;
+
+  await expect(createSessionInitiator(alice, { ...bundle, identityExchangePub: publicKey })).rejects.toThrow("exchange key signature");
+  await expect(createSessionInitiator(alice, { ...bundle, identityExchangePub: publicKey, exchangeKeySig: mallory.exchangeKeySignature })).rejects.toThrow("exchange key signature");
+  await expect(createSessionInitiator(alice, { ...bundle, exchangeKeySig: new Uint8Array(0) })).rejects.toThrow("exchange key signature");
 });
