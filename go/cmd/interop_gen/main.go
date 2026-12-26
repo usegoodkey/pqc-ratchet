@@ -1,9 +1,9 @@
-// interop_gen — produces and verifies interop fixtures between Go and TypeScript.
+// interop_gen — produces interop fixtures and checks reply files between Go and TypeScript.
 //
 // Usage:
 //   interop_gen generate <fixture.json>   — Go=Alice, writes fixture for TS=Bob
 //   interop_gen verify   <reply.json> <alice_state.json>
-//                                         — Go=Alice verifies TS=Bob replies
+//                                         — checks that TS=Bob replies parse; does not decrypt them
 
 package main
 
@@ -189,47 +189,11 @@ func verify(replyPath, statePath string) error {
 		return fmt.Errorf("UnmarshalPreKeyMessageWire: %w", err)
 	}
 	_ = pkmWireMsg
-
-	// Re-run CreateSessionInitiator to get Alice's session.
-	// This requires the same entropy as the original run — which we don't have.
-	// Instead, derive the session by making Alice re-run with the bundle,
-	// then advance past the messages TS received (we just need the ratchet state).
-	//
-	// Better approach: call CreateSessionResponder as Bob would, but from Alice's
-	// perspective. Since Alice and Bob have deterministic derivation from the
-	// root key, we can rebuild Alice's session by having her process the PKM.
-	//
-	// The cleanest solution: rebuild Alice's session from scratch and then
-	// replay all the Go→TS messages to advance Alice's ratchet to the right state.
-	// Alice doesn't need to decrypt Go→TS messages (she sent them), but she
-	// needs the session to be at the right ratchet step to decrypt Bob's replies.
-	//
-	// Simplest correct approach: re-run CreateSessionInitiator with a fresh
-	// random call. This won't give Alice the same root key.
-	//
-	// The real solution is to include the alice session state in the fixture.
-	// For now, rebuild by having Bob process the original PKM and Alice process
-	// a new PKM from Bob's reply. But since TS generates the reply PKM-less
-	// (regular messages, not a new session), Alice's session from the original
-	// run is needed.
-	//
-	// Practical solution for the interop test: serialize Alice's full session
-	// state. Add a Session.MarshalJSON/UnmarshalJSON to pqcratchet.
-
-	// For the interop test we use a simpler structure:
-	// The TS side includes enough state in the reply fixture for Go to
-	// reconstruct what it needs. Specifically, TS sends:
-	//   - The wire bytes of each reply message
-	//
-	// Go needs Alice's session at the state after sending 5 messages.
-	// Since we can't replay the original session without the private key state,
-	// we need to export AliceSess. The test fixture will be extended in the
-	// full test to include session state serialization.
-	//
-	// For this first cut: verify the structural integrity of the reply messages.
-
 	_ = bundle
 
+	// Only the structure of the replies is checked. Decrypting them needs
+	// Alice's session, which the state file does not hold; TestInteropGoTS
+	// keeps that session in memory and decrypts the replies.
 	for i, msgHex := range reply.TSToGoMessages {
 		msgBytes, err := hex.DecodeString(msgHex)
 		if err != nil {
@@ -243,7 +207,7 @@ func verify(replyPath, statePath string) error {
 			i, sm.Message.Counter, len(sm.Message.CipherText))
 	}
 	fmt.Printf("✓  %d reply messages structurally valid\n", len(reply.TSToGoMessages))
-	fmt.Println("  (full decryption requires session state export — see TODO in interop test)")
+	fmt.Println("  (not decrypted: TestInteropGoTS does that)")
 	return nil
 }
 

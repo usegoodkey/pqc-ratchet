@@ -227,13 +227,12 @@ ciphertexts. If this order were reversed, an attacker could send arbitrary ciphe
 and observe whether Bob's session establishment succeeded, effectively turning Bob's
 decapsulation into an oracle for testing ciphertexts against Bob's private keys.
 
-### OPK mismatch is now an explicit error
+### An OPK mismatch is rejected as an invalid signature
 
-Previously, if one side had an OPK private key but the other sent no CT4 (or vice versa),
-the OPK contribution was silently skipped. Both sides would derive different root keys,
-causing session establishment to fail at the first message decryption with no indication
-of what went wrong. `AuthenticateB` now returns distinct errors for both mismatch cases,
-surfacing the problem at the point it occurs.
+If Bob holds a live one-time pre-key but the message carries no CT4, or the reverse, the
+initiator signed a different transcript from the one Bob can build. `AuthenticateB` returns
+`ErrInvalidSignature` for both cases, before any decapsulation. A distinct error would let
+anyone without a valid signature probe which one-time pre-key slots are still live.
 
 ---
 
@@ -523,8 +522,9 @@ The switch from classical to PQC increases message sizes substantially:
 
 Every message header carries `SenderRatchetPub` (1,216 B) and `EpochRatchetCT` (1,120 B),
 for a baseline of 2,336 bytes of PQC overhead per message before any plaintext. The
-PreKeyMessage (session establishment) additionally carries the X3DH ciphertexts and the
-initiator signature, totalling approximately 9–10 KB depending on OPK usage.
+PreKeyMessage (session establishment) carries the initiator's public keys, the X3DH
+ciphertexts and two signatures: 13,264 bytes without a one-time pre-key and 14,384 with one,
+plus the session context and any bundled message.
 
 These sizes are a direct consequence of the NIST PQC standards. They can be reduced by
 switching to smaller parameter sets (which reduce security margins), by using lattice-based
@@ -724,9 +724,16 @@ https://eprint.iacr.org/2021/616
 https://signal.org/docs/specifications/x3dh/
 
 [5] Marlinspike, Perrin. "The Double Ratchet Algorithm." Signal, 2016.
-https://signal.org/docs/specifications/doubleratchet/ An
-observer can correlate messages to the same session and determine message ordering. The
-Double Ratchet spec §4 describes header encryption; it is not implemented here.
+https://signal.org/docs/specifications/doubleratchet/
+
+---
+
+## What is not implemented
+
+**Header encryption.** The sender's ratchet public key and KEM ciphertexts are
+transmitted in cleartext. An observer can correlate messages to sessions and track
+message ordering within a session. Header encryption (as in Signal's Sesame protocol)
+would require a separate header ratchet and is not implemented.
 
 **Session persistence.** `Identity.MarshalJSON` / `UnmarshalJSON` are provided for identity
 keys. Session state (`RootKey`, chains, skipped keys) is in-memory only. Persistent sessions
@@ -744,15 +751,6 @@ correct for any deployment.
 achieves Signal-conforming AKE security. The closest published work is Hashimoto et al. (2022),
 "An Efficient and Generic Construction for Signal's Handshake (X3DH): Post-Quantum, State
 Leakage Secure, and Deniable," which covers a different but related construction.
-
----
-
-## What is not implemented
-
-**Header encryption.** The sender's ratchet public key and KEM ciphertexts are
-transmitted in cleartext. An observer can correlate messages to sessions and track
-message ordering within a session. Header encryption (as in Signal's Sesame protocol)
-would require a separate header ratchet and is not implemented.
 
 **Formal machine-checked verification of the X3DH handshake.** The Double Ratchet
 implementation rests on the ACD19 composition theorem, which provides a formal proof
