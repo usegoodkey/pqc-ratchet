@@ -409,8 +409,7 @@ AES-256-GCM was substituted for several concrete reasons:
 accelerated operation. CBC + HMAC requires two key derivations and two passes over the data.
 
 **No padding.** CBC requires PKCS7 padding (1–16 bytes), which leaks plaintext length at
-block granularity and has been a persistent source of implementation bugs (`ErrBadPadding`
-and the PKCS7 unpadding code are eliminated entirely).
+block granularity and is a persistent source of implementation bugs. GCM needs none.
 
 **KDF-derived nonce, uniqueness guaranteed.** The 12-byte GCM nonce is derived from the
 same HKDF step as the AES key. Since each message uses a fresh cipher key from the symmetric

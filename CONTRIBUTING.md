@@ -24,7 +24,7 @@ cd ts && npm ci && npm test && npm run build && cd ..
 
 ## Project Layout
 
-- `go/pqcratchet/` is the Go library. `go/pqcratchet/testdata/` holds the shared test vectors (`challenge_vectors.json`, `challenge_v2_vectors.json`), which the TypeScript specs read too.
+- `go/pqcratchet/` is the Go library. `go/pqcratchet/testdata/` holds the shared test vectors (`challenge_v2_vectors.json`), which the TypeScript specs read too.
 - `go/cmd/challenge_vectors_gen/` regenerates the vectors; `go/cmd/interop_gen/` writes a standalone interop fixture.
 - `go/DESIGN.md` has the design rationale and security analysis.
 - `ts/src/index.ts` is the package's only entry point and must stay aligned with the package exports.

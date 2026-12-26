@@ -7,7 +7,6 @@ export const CHALLENGE_NONCE_SIZE = 32;
 const CHALLENGE_COMMIT_SIZE = 32;
 
 const enc = new TextEncoder();
-const CHALLENGE_LABEL = enc.encode("pqcratchet/v1/Challenge");
 const COMMIT_LABEL = enc.encode("pqcratchet/v1/Commit");
 const CHALLENGE2_LABEL = enc.encode("pqcratchet/v1/Challenge2");
 
@@ -20,16 +19,6 @@ function checkNonce(name: string, nonce: Uint8Array): void {
   if (nonce.length !== CHALLENGE_NONCE_SIZE) {
     throw new Error(`pqcratchet: ${name} must be ${CHALLENGE_NONCE_SIZE} bytes, got ${nonce.length}`);
   }
-}
-
-/**
- * computeChallenge returns the 6-digit pairing PIN:
- * BE-uint64(SHA-256("pqcratchet/v1/Challenge" || SHA-256(serverSigningPub) || SHA-256(clientSigningPub))[0:8]) mod 10^6.
- * Matches Go's ComputeChallenge byte for byte.
- * @deprecated A man-in-the-middle can grind keys offline to match this PIN; use computeChallengeV2.
- */
-export async function computeChallenge(serverSigningPub: Uint8Array, clientSigningPub: Uint8Array): Promise<string> {
-  return pinFromDigest(await sha256(concat(CHALLENGE_LABEL, await sha256(serverSigningPub), await sha256(clientSigningPub))));
 }
 
 /** newChallengeNonce returns CHALLENGE_NONCE_SIZE bytes from crypto.getRandomValues. */

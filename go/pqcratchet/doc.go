@@ -177,7 +177,6 @@ import "errors"
 var (
 	ErrInvalidSignature       = errors.New("pqcratchet: invalid signature")
 	ErrDecryptionFailed       = errors.New("pqcratchet: decryption failed")
-	ErrBadPadding             = errors.New("pqcratchet: invalid PKCS7 padding")
 	ErrDuplicateMessage       = errors.New("pqcratchet: duplicate message counter")
 	ErrCounterTooLarge        = errors.New("pqcratchet: message counter exceeds max skip")
 	ErrHMACVerifyFailed       = errors.New("pqcratchet: HMAC verification failed")
