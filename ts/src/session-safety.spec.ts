@@ -13,7 +13,10 @@ import {
   marshalSignedMessage,
   unmarshalSignedMessage,
   ERR_HMAC_VERIFY_FAILED,
+  ERR_MESSAGE_TOO_LARGE,
   ERR_SKIPPED_KEY_CAPACITY,
+  AES_GCM_TAG_SIZE,
+  MAX_CIPHERTEXT_SIZE,
   MAX_SKIP,
   type Identity,
   type Session,
@@ -215,3 +218,15 @@ test("a cache full of real gaps refuses another gap", async () => {
   await expect(bobSess.open(await aliceSess.seal(enc("after")))).rejects.toThrow(ERR_SKIPPED_KEY_CAPACITY);
   expect(bobSess.skippedKeys.size).toBe(MAX_SKIP);
 }, 60_000);
+
+// ─── Message size ────────────────────────────────────────────────────────────
+
+test("seal refuses a message the peer would reject as too large", async () => {
+  const { aliceSess, bobSess } = await openSession(await generateIdentity(2, 1, 0));
+  const largest = new Uint8Array(MAX_CIPHERTEXT_SIZE - AES_GCM_TAG_SIZE).fill(0xab);
+
+  await expect(aliceSess.seal(new Uint8Array(largest.length + 1))).rejects.toThrow(ERR_MESSAGE_TOO_LARGE);
+  expect(aliceSess.currentStep!.sendingChain).toBeNull();
+  const opened = await bobSess.open(await aliceSess.seal(largest));
+  expect(Buffer.compare(opened, largest)).toBe(0);
+});

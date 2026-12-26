@@ -6,7 +6,7 @@
  * Documented in comments at createReceivingChain.
  */
 
-import { INFO_RATCHET, INFO_EXPORTER, MAX_EXPORTER_LENGTH, MAX_SKIP, MAX_OLD_EPOCH_SKIP } from "./constants.js";
+import { AES_GCM_TAG_SIZE, INFO_RATCHET, INFO_EXPORTER, MAX_CIPHERTEXT_SIZE, MAX_EXPORTER_LENGTH, MAX_SKIP, MAX_OLD_EPOCH_SKIP } from "./constants.js";
 import { hkdfExtract, hkdfExpand, hmacSHA256, aesGcmEncrypt, aesGcmDecrypt, concat, writeUint32BE, constantTimeEqual } from "./crypto.js";
 import { SymmetricChain, type KEMRatchetStep, deriveMessageKeys } from "./chain.js";
 import { generateKEMKeyPair, encapsulate, decapsulate, zeroKEMKeyPair, type HybridKEMKeyPair } from "./kem.js";
@@ -20,6 +20,7 @@ export const ERR_DUPLICATE_MESSAGE = "pqcratchet: duplicate message counter";
 export const ERR_COUNTER_TOO_LARGE = "pqcratchet: message counter exceeds max skip";
 export const ERR_HMAC_VERIFY_FAILED = "pqcratchet: HMAC verification failed";
 export const ERR_SKIPPED_KEY_CAPACITY = "pqcratchet: skipped key cache full";
+export const ERR_MESSAGE_TOO_LARGE = "pqcratchet: message exceeds 1 MiB with its tag";
 export const ERR_EXPORTER_LENGTH = "pqcratchet: exporter length must be between 1 and 8160 bytes";
 
 // ─── Session ──────────────────────────────────────────────────────────────────
@@ -149,6 +150,8 @@ export class Session {
   }
 
   private async encryptInner(plaintext: Uint8Array): Promise<EncryptResult> {
+    if (plaintext.length > MAX_CIPHERTEXT_SIZE - AES_GCM_TAG_SIZE) throw new Error(ERR_MESSAGE_TOO_LARGE);
+
     // Ratchet step: generate new keypair, encapsulate against remote ratchet key
     if (!this.currentStep || this.currentStep.sendingChain === null) {
       if (!this.currentStep?.remoteRatchetKey) {
@@ -190,7 +193,8 @@ export class Session {
    * The returned bytes include the message counter, sender ratchet public key,
    * optional KEM ciphertext (on the first send of a new ratchet turn), the
    * AES-256-GCM ciphertext, and an outer HMAC-SHA-256 authentication tag.
-   * Pass them directly to the recipient's open().
+   * Pass them directly to the recipient's open(). Throws if plaintext exceeds
+   * 1 MiB minus the 16-byte tag, the most the recipient accepts.
    */
   async seal(plaintext: Uint8Array): Promise<Uint8Array> {
     const enc = await this.encryptMessage(plaintext);

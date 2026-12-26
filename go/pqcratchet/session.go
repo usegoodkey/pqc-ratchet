@@ -543,6 +543,7 @@ type EncryptResult struct {
 
 // Seal encrypts plaintext and returns a self-contained, authenticated wire
 // frame ready to transmit.  Pass the returned bytes to the recipient's Open.
+// The plaintext may be at most 1 MiB minus the 16-byte tag.
 //
 // The frame includes: message counter, sender ratchet public key, optional KEM
 // ciphertext (on the first message of a new ratchet turn), the AES-256-GCM
@@ -609,12 +610,18 @@ func (s *Session) ExportKeyingMaterial(label string, context []byte, length int)
 	return out, nil
 }
 
-// EncryptMessage encrypts plaintext, advancing the ratchet if necessary.
+// EncryptMessage encrypts plaintext, advancing the ratchet if necessary. It
+// returns ErrMessageTooLarge, and leaves the session as it was, if the peer
+// would refuse the ciphertext for its size.
 func (s *Session) EncryptMessage(plaintext []byte) (*EncryptResult, error) {
 	return s.encryptMessage(plaintext, rand.Reader)
 }
 
 func (s *Session) encryptMessage(plaintext []byte, r io.Reader) (*EncryptResult, error) {
+	if len(plaintext) > maxCiphertextSize-AESGCMTagSize {
+		return nil, ErrMessageTooLarge
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

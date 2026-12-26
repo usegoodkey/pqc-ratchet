@@ -185,6 +185,7 @@ var (
 	ErrMissingSigningKey      = errors.New("pqcratchet: session missing signing keys for HMAC verification")
 	ErrSkippedKeyCapacity     = errors.New("pqcratchet: skipped key cache full — some out-of-order messages may be unrecoverable")
 	ErrSessionContextTooLarge = errors.New("pqcratchet: session context exceeds MaxSessionContextSize")
+	ErrMessageTooLarge        = errors.New("pqcratchet: message exceeds 1 MiB with its tag")
 	ErrExporterLength         = errors.New("pqcratchet: exporter length must be between 1 and 8160 bytes")
 )
 

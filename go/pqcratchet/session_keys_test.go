@@ -307,3 +307,27 @@ func TestIdentityUsableWhileAccepting(t *testing.T) {
 	})
 	wg.Wait()
 }
+
+// TestSealSizeLimit checks that the largest plaintext a peer accepts
+// round-trips, and that Seal refuses a larger one and leaves the session as
+// it was.
+func TestSealSizeLimit(t *testing.T) {
+	bob, err := pqc.GenerateIdentity(2, 1, 0)
+	must(t, err, "GenerateIdentity bob")
+	alice, bobSess, _ := openSession(t, bob)
+	largest := bytes.Repeat([]byte{0xab}, 1<<20-pqc.AESGCMTagSize)
+
+	if _, err := alice.Seal(append(largest, 0)); !errors.Is(err, pqc.ErrMessageTooLarge) {
+		t.Fatalf("got %v, want ErrMessageTooLarge", err)
+	}
+	if alice.CurrentStep.SendingChain != nil {
+		t.Fatal("a refused message advanced the ratchet")
+	}
+	wire, err := alice.Seal(largest)
+	must(t, err, "Seal")
+	got, err := bobSess.Open(wire)
+	must(t, err, "Open")
+	if !bytes.Equal(got, largest) {
+		t.Fatal("plaintext changed in transit")
+	}
+}
