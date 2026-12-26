@@ -13,6 +13,7 @@ import {
   type PreKeyMessage,
   marshalPreKeyMessageWire,
   unmarshalPreKeyMessageWire,
+  marshalMessageProtocol,
   unmarshalSignedMessage,
   unmarshalMessageProtocol,
   DSA_PUBLIC_KEY_SIZE,
@@ -21,6 +22,7 @@ import {
   WIRE_VERSION,
   NO_ONE_TIME_PRE_KEY,
   MAX_SESSION_CONTEXT_SIZE,
+  MAX_CIPHERTEXT_SIZE,
   HYBRID_PUBLIC_KEY_SIZE,
   ERR_SESSION_CONTEXT_TOO_LARGE,
   ERR_EXPORTER_LENGTH,
@@ -201,6 +203,26 @@ test("session context size limit", async () => {
   expect(() => unmarshalPreKeyMessageWire(b)).toThrow("session context exceeds");
 
   await createSessionInitiator(alice, bundleFor(bob, false), new Uint8Array(MAX_SESSION_CONTEXT_SIZE));
+});
+
+// Mirrors TestParserSizeLimits in Go: both languages accept and refuse the same lengths.
+test("message size limits on parse", async () => {
+  const message = (length: number) =>
+    marshalMessageProtocol({
+      counter: 0,
+      senderRatchetPub: new Uint8Array(HYBRID_PUBLIC_KEY_SIZE),
+      ratchetCT: null,
+      ciphertext: new Uint8Array(length),
+    });
+  expect(MAX_CIPHERTEXT_SIZE).toBe(1_048_576);
+  expect(unmarshalMessageProtocol(message(1_048_576)).ciphertext.length).toBe(1_048_576);
+  expect(() => unmarshalMessageProtocol(message(1_048_577))).toThrow("ciphertext length 1048577 exceeds maximum 1048576");
+
+  const { pkmBytes } = await establish(new Uint8Array(0));
+  const preKeyMessage = unmarshalPreKeyMessageWire(pkmBytes);
+  const bundled = (length: number) => marshalPreKeyMessageWire({ ...preKeyMessage, signedMessageBytes: new Uint8Array(length) });
+  expect(unmarshalPreKeyMessageWire(bundled(1_051_424)).signedMessageBytes.length).toBe(1_051_424);
+  expect(() => unmarshalPreKeyMessageWire(bundled(1_051_425))).toThrow("bundled message length 1051425 exceeds maximum 1051424");
 });
 
 test("version 0x01 frames are rejected", async () => {
