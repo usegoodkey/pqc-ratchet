@@ -182,7 +182,7 @@ export async function createSessionResponder(responderIdentity: Identity, msg: P
     throw new Error("pqcratchet: invalid exchange key signature");
   }
 
-  if (msg.signedPreKeyIndex >= responderIdentity.signedPreKeys.length) {
+  if (!Number.isInteger(msg.signedPreKeyIndex) || msg.signedPreKeyIndex < 0 || msg.signedPreKeyIndex >= responderIdentity.signedPreKeys.length) {
     throw new Error(`pqcratchet: signed pre-key ${msg.signedPreKeyIndex} not found`);
   }
 
