@@ -91,10 +91,11 @@ internal call site inlined as `concat(...)`). `WIRE_VERSION` removed from
 
 The Go implementation required a `sync.Mutex` fix (finding C1 in the Go review)
 to prevent a TOCTOU race on OPK consumption under concurrent goroutines.
-JavaScript/Node.js is single-threaded with a cooperative event loop: two `async`
-function calls cannot interleave during synchronous code. The OPK slot
-read-then-nil in `createSessionResponder` is executed synchronously before the
-first `await`, so no concurrent access is possible.
+JavaScript runs synchronous code without interleaving, but `createSessionResponder`
+awaits the transcript signature check between reading the OPK slot and clearing it,
+so another call can take the same key in between. After the await it compares the
+slot with the key it read and clears it in one synchronous step. If the slot has
+changed, it fails with `one-time pre-key N already used`, so no key is used twice.
 
 **No fix required.** A comment documents this explicitly in `identity.ts`.
 

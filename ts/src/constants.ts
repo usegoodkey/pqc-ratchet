@@ -64,3 +64,6 @@ export const ROOT_KEY_KDF_INPUT = new Uint8Array([0x02]);
 
 // Max ciphertext size (1 MiB)
 export const MAX_CIPHERTEXT_SIZE = 1024 * 1024;
+
+// Max signed message bundled in a PreKeyMessage
+export const MAX_SIGNED_MESSAGE_SIZE = MAX_CIPHERTEXT_SIZE + HYBRID_CIPHERTEXT_SIZE + HYBRID_PUBLIC_KEY_SIZE + 512;

@@ -76,6 +76,82 @@ func TestInitiatorResultDoesNotAliasSession(t *testing.T) {
 	}
 }
 
+// TestLostMessageAfterManyTurns checks that a lost message leaves later ones
+// readable however many turns came before, and that keys of messages known to
+// be missing, and of the latest turns, survive in the full cache.
+func TestLostMessageAfterManyTurns(t *testing.T) {
+	bob, err := pqc.GenerateIdentity(2, 1, 0)
+	must(t, err, "GenerateIdentity bob")
+	alice, bobSess, _ := openSession(t, bob)
+	seal := func(text string) []byte {
+		t.Helper()
+		wire, err := alice.Seal([]byte(text))
+		must(t, err, "Seal")
+		return wire
+	}
+	open := func(wire []byte, want string) {
+		t.Helper()
+		got, err := bobSess.Open(wire)
+		must(t, err, "Open "+want)
+		if string(got) != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+
+	early := seal("early gap")
+	sendRecv(t, alice, bobSess, "after the early gap")
+	sendRecv(t, bobSess, alice, "reply")
+	for range 25 {
+		sendRecv(t, alice, bobSess, "ping")
+		sendRecv(t, bobSess, alice, "pong")
+	}
+
+	sendRecv(t, alice, bobSess, "end of a turn")
+	late := seal("late from the previous turn")
+	sendRecv(t, bobSess, alice, "next turn")
+	sendRecv(t, alice, bobSess, "new epoch")
+	lost := seal("lost")
+	for i := range 3 {
+		open(seal(fmt.Sprintf("after loss %d", i)), fmt.Sprintf("after loss %d", i))
+	}
+	if n := len(bobSess.SkippedKeys); n > pqc.MaxSkip {
+		t.Fatalf("%d cached keys, limit %d", n, pqc.MaxSkip)
+	}
+	open(late, "late from the previous turn")
+	open(lost, "lost")
+	open(early, "early gap")
+}
+
+// TestSkippedKeyCacheFullOfGaps checks that a cache full of keys for messages
+// known to be missing refuses another gap, and that the session stays usable.
+func TestSkippedKeyCacheFullOfGaps(t *testing.T) {
+	bob, err := pqc.GenerateIdentity(2, 1, 0)
+	must(t, err, "GenerateIdentity bob")
+	alice, bobSess, _ := openSession(t, bob)
+	skip := func(n int) []byte {
+		t.Helper()
+		for range n {
+			_, err := alice.Seal(nil)
+			must(t, err, "Seal")
+		}
+		wire, err := alice.Seal([]byte("after the gap"))
+		must(t, err, "Seal")
+		return wire
+	}
+
+	_, err = bobSess.Open(skip(pqc.MaxSkip))
+	must(t, err, "Open after a gap of MaxSkip")
+	sendRecv(t, alice, bobSess, "in order")
+	sendRecv(t, bobSess, alice, "reply")
+	sendRecv(t, alice, bobSess, "new epoch")
+	if _, err := bobSess.Open(skip(1)); !errors.Is(err, pqc.ErrSkippedKeyCapacity) {
+		t.Fatalf("got %v, want ErrSkippedKeyCapacity", err)
+	}
+	if n := len(bobSess.SkippedKeys); n != pqc.MaxSkip {
+		t.Fatalf("%d cached keys, want %d", n, pqc.MaxSkip)
+	}
+}
+
 // TestConcurrentSealOpen checks that a Session may be shared by goroutines:
 // every frame has its own counter and opens, including on the first message.
 func TestConcurrentSealOpen(t *testing.T) {
@@ -169,4 +245,89 @@ func TestFailedSendStepKeepsRatchetKey(t *testing.T) {
 	}
 	bobSess.CurrentStep.RemoteRatchetKey = remote
 	sendRecv(t, bobSess, alice, "reply")
+}
+
+// TestIdentityUsableWhileAccepting checks that bundles can be built and the
+// identity saved while sessions consume its one-time pre-keys. The race
+// detector does the checking.
+func TestIdentityUsableWhileAccepting(t *testing.T) {
+	const n = 8
+	bob, err := pqc.GenerateIdentity(2, 1, n)
+	must(t, err, "GenerateIdentity bob")
+	alice, err := pqc.GenerateIdentity(1, 0, 0)
+	must(t, err, "GenerateIdentity alice")
+	msgs := make([]*pqc.PreKeyMessage, n)
+	for i := range msgs {
+		bundleWire, err := pqc.MakeBundleWire(bob, 0, i)
+		must(t, err, "MakeBundleWire")
+		bundle, err := pqc.ParseBundleWire(bundleWire)
+		must(t, err, "ParseBundleWire")
+		_, result, err := pqc.CreateSessionInitiator(alice, bundle)
+		must(t, err, "CreateSessionInitiator")
+		msgs[i], err = pqc.ParsePreKeyMessageWire(result.ToPreKeyMessageWire(alice, bundle))
+		must(t, err, "ParsePreKeyMessageWire")
+	}
+
+	var wg sync.WaitGroup
+	accepted := make(chan struct{})
+	wg.Go(func() {
+		defer close(accepted)
+		for _, m := range msgs {
+			if _, err := pqc.CreateSessionResponder(bob, m); err != nil {
+				t.Errorf("CreateSessionResponder: %v", err)
+			}
+		}
+	})
+	whileAccepting := func(f func() error) {
+		wg.Go(func() {
+			for {
+				if err := f(); err != nil {
+					t.Error(err)
+					return
+				}
+				select {
+				case <-accepted:
+					return
+				default:
+				}
+			}
+		})
+	}
+	whileAccepting(func() error {
+		for i := range n {
+			if _, err := pqc.MakeBundleWire(bob, 0, i); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	whileAccepting(func() error {
+		_, err := bob.MarshalJSON()
+		return err
+	})
+	wg.Wait()
+}
+
+// TestSealSizeLimit checks that the largest plaintext a peer accepts
+// round-trips, and that Seal refuses a larger one and leaves the session as
+// it was.
+func TestSealSizeLimit(t *testing.T) {
+	bob, err := pqc.GenerateIdentity(2, 1, 0)
+	must(t, err, "GenerateIdentity bob")
+	alice, bobSess, _ := openSession(t, bob)
+	largest := bytes.Repeat([]byte{0xab}, 1<<20-pqc.AESGCMTagSize)
+
+	if _, err := alice.Seal(append(largest, 0)); !errors.Is(err, pqc.ErrMessageTooLarge) {
+		t.Fatalf("got %v, want ErrMessageTooLarge", err)
+	}
+	if alice.CurrentStep.SendingChain != nil {
+		t.Fatal("a refused message advanced the ratchet")
+	}
+	wire, err := alice.Seal(largest)
+	must(t, err, "Seal")
+	got, err := bobSess.Open(wire)
+	must(t, err, "Open")
+	if !bytes.Equal(got, largest) {
+		t.Fatal("plaintext changed in transit")
+	}
 }

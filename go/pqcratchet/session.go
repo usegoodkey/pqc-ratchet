@@ -26,6 +26,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -39,6 +40,10 @@ const DefaultSkippedKeyTTL = 1 * time.Hour
 type skippedKeyEntry struct {
 	Keys     *MessageKeys
 	CachedAt time.Time
+	// Speculative marks a key cached when its epoch ended, for a message that
+	// may never have been sent. These make room for other keys when the cache
+	// is full; keys of messages known to be missing do not.
+	Speculative bool
 }
 
 // Session manages the Double Ratchet state for a single peer connection.
@@ -538,6 +543,7 @@ type EncryptResult struct {
 
 // Seal encrypts plaintext and returns a self-contained, authenticated wire
 // frame ready to transmit.  Pass the returned bytes to the recipient's Open.
+// The plaintext may be at most 1 MiB minus the 16-byte tag.
 //
 // The frame includes: message counter, sender ratchet public key, optional KEM
 // ciphertext (on the first message of a new ratchet turn), the AES-256-GCM
@@ -604,12 +610,18 @@ func (s *Session) ExportKeyingMaterial(label string, context []byte, length int)
 	return out, nil
 }
 
-// EncryptMessage encrypts plaintext, advancing the ratchet if necessary.
+// EncryptMessage encrypts plaintext, advancing the ratchet if necessary. It
+// returns ErrMessageTooLarge, and leaves the session as it was, if the peer
+// would refuse the ciphertext for its size.
 func (s *Session) EncryptMessage(plaintext []byte) (*EncryptResult, error) {
 	return s.encryptMessage(plaintext, rand.Reader)
 }
 
 func (s *Session) encryptMessage(plaintext []byte, r io.Reader) (*EncryptResult, error) {
+	if len(plaintext) > maxCiphertextSize-AESGCMTagSize {
+		return nil, ErrMessageTooLarge
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -883,10 +895,10 @@ func (s *Session) deriveMessageKeysLocked(msg *IncomingMessage) (*MessageKeys, e
 			// Cache any remaining out-of-order keys from the old epoch.
 			// We cache up to maxOldEpochSkip ahead of the current chain counter
 			// to allow late delivery of messages from the previous ratchet epoch.
-			// We do NOT use MaxSkip here — that would speculatively pre-cache 1000
-			// keys that were never sent, exhausting the global skipped key cache.
+			// We do NOT use MaxSkip here — that would derive 1000 keys on every
+			// turn, nearly all for messages that were never sent.
 			oldTarget := s.CurrentStep.ReceivingChain.Counter + maxOldEpochSkip
-			if err := s.cacheSkippedKeys(s.CurrentStep.RemoteRatchetKey, s.CurrentStep.ReceivingChain, oldTarget); err != nil && err != ErrSkippedKeyCapacity {
+			if err := s.cacheSkippedKeys(s.CurrentStep.RemoteRatchetKey, s.CurrentStep.ReceivingChain, oldTarget, true); err != nil && err != ErrSkippedKeyCapacity {
 				return nil, err
 			}
 		}
@@ -919,7 +931,7 @@ func (s *Session) deriveMessageKeysLocked(msg *IncomingMessage) (*MessageKeys, e
 		return nil, ErrCounterTooLarge
 	}
 
-	if err := s.cacheSkippedKeys(msg.RatchetPub, s.CurrentStep.ReceivingChain, msg.Counter); err != nil {
+	if err := s.cacheSkippedKeys(msg.RatchetPub, s.CurrentStep.ReceivingChain, msg.Counter, false); err != nil {
 		return nil, err
 	}
 
@@ -930,10 +942,12 @@ func (s *Session) deriveMessageKeysLocked(msg *IncomingMessage) (*MessageKeys, e
 	return DeriveMessageKeys(cipherKey)
 }
 
-func (s *Session) cacheSkippedKeys(ratchetPub *HybridKEMPublicKey, chain *SymmetricChain, target int) error {
+func (s *Session) cacheSkippedKeys(ratchetPub *HybridKEMPublicKey, chain *SymmetricChain, target int, speculative bool) error {
+	s.evictSpeculativeKeys(len(s.SkippedKeys) + target - chain.Counter - MaxSkip)
 	for chain.Counter < target {
 		if len(s.SkippedKeys) >= MaxSkip {
-			// Cache is full. Keys between chain.Counter and target-1 are lost.
+			// Cache is full of keys for messages known to be missing. Keys
+			// between chain.Counter and target-1 are lost.
 			// Return a sentinel so callers can surface this to the application;
 			// messages whose keys were not cached cannot be decrypted later.
 			// This is a deliberate DoS defence: an unbounded cache is exploitable
@@ -949,11 +963,32 @@ func (s *Session) cacheSkippedKeys(ratchetPub *HybridKEMPublicKey, chain *Symmet
 			return err
 		}
 		s.SkippedKeys[skippedKeyID(ratchetPub, chain.Counter-1)] = &skippedKeyEntry{
-			Keys:     mk,
-			CachedAt: time.Now(),
+			Keys:        mk,
+			CachedAt:    time.Now(),
+			Speculative: speculative,
 		}
 	}
 	return nil
+}
+
+// evictSpeculativeKeys removes up to n speculative keys from the cache, oldest
+// first.
+func (s *Session) evictSpeculativeKeys(n int) {
+	if n <= 0 {
+		return
+	}
+	var ids []string
+	for id, e := range s.SkippedKeys {
+		if e.Speculative {
+			ids = append(ids, id)
+		}
+	}
+	slices.SortFunc(ids, func(a, b string) int {
+		return s.SkippedKeys[a].CachedAt.Compare(s.SkippedKeys[b].CachedAt)
+	})
+	for _, id := range ids[:min(n, len(ids))] {
+		delete(s.SkippedKeys, id)
+	}
 }
 
 // skippedKeyID returns the cache key for a skipped message entry.

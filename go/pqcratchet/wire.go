@@ -280,6 +280,8 @@ func MakeBundleWire(id *Identity, spkIndex int, opkIndex int) (*BundleWire, erro
 	copy(b.SignedPreKeyPub[:], id.SignedPreKeys[spkIndex].Public[:])
 	copy(b.SignedPreKeySig[:], id.SignedPreKeySigs[spkIndex])
 
+	id.mu.Lock()
+	defer id.mu.Unlock()
 	if opkIndex >= 0 && opkIndex < len(id.PreKeys) && id.PreKeys[opkIndex] != nil {
 		b.HasOneTimePreKey = true
 		copy(b.OneTimePreKeyPub[:], id.PreKeys[opkIndex].Public[:])

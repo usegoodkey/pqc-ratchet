@@ -143,14 +143,18 @@ func TestInteropGoTS(t *testing.T) {
 	var reply struct {
 		TSToGoMessages    []string `json:"tsToGoMessages"`
 		ReplyPlaintexts   []string `json:"replyPlaintexts"`
+		RegistrationID    int      `json:"registrationId"`
 		SessionContextHex string   `json:"sessionContextHex"`
 		TranscriptHashHex string   `json:"transcriptHashHex"`
 		ExporterHex       string   `json:"exporterHex"`
 	}
 	must(t, json.Unmarshal(replyData, &reply), "unmarshal reply")
 
-	// The TS responder must have received the same context, computed the
-	// same transcript hash, and derived the same exporter output.
+	// The TS responder must have received Alice's id and the same context,
+	// computed the same transcript hash, and derived the same exporter output.
+	if reply.RegistrationID != alice.ID {
+		t.Fatalf("TS read registration id %d, want Go initiator's %d", reply.RegistrationID, alice.ID)
+	}
 	if reply.SessionContextHex != hex.EncodeToString(sessionContext) {
 		t.Fatalf("TS session context %s, want %x", reply.SessionContextHex, sessionContext)
 	}
