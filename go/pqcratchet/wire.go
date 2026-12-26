@@ -265,7 +265,7 @@ func ParseBundleWire(b *BundleWire) (*PreKeyBundle, error) {
 
 // MakeBundleWire builds a BundleWire from an Identity and signed pre-key index.
 func MakeBundleWire(id *Identity, spkIndex int, opkIndex int) (*BundleWire, error) {
-	if spkIndex >= len(id.SignedPreKeys) {
+	if spkIndex < 0 || spkIndex >= len(id.SignedPreKeys) {
 		return nil, fmt.Errorf("signed pre-key index %d out of range", spkIndex)
 	}
 	sigPubBytes := DSAPublicKeyBytes(id.SigningKey.Public)

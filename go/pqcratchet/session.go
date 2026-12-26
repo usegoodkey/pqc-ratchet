@@ -263,7 +263,7 @@ func createSessionInitiator(identity *Identity, bundle *PreKeyBundle, sessionCon
 // randomises the encryption key. Applications SHOULD use one-time pre-keys
 // whenever possible to eliminate the replay window entirely.
 func CreateSessionResponder(identity *Identity, msg *PreKeyMessage) (*Session, error) {
-	if msg.SignedPreKeyIndex >= len(identity.SignedPreKeys) {
+	if msg.SignedPreKeyIndex < 0 || msg.SignedPreKeyIndex >= len(identity.SignedPreKeys) {
 		return nil, fmt.Errorf("signed pre-key %d not found", msg.SignedPreKeyIndex)
 	}
 
@@ -721,11 +721,9 @@ type ratchetSnapshot struct {
 	steps       []*KEMRatchetStep
 	skippedKeys map[string]*skippedKeyEntry
 	ratchetKP   *HybridKEMKeyPair
-	// AD and signing key bytes are immutable after session creation;
-	// included for completeness to guard against future drift.
-	ad                       []byte
-	initiatorSigningKeyBytes []byte
-	responderSigningKeyBytes []byte
+	// AD, InitiatorSigningKeyBytes, and ResponderSigningKeyBytes are immutable
+	// after session creation and read by Seal without holding s.mu, so they
+	// must not be rewritten on restore.
 }
 
 func (s *Session) snapshot() *ratchetSnapshot {
@@ -764,22 +762,12 @@ func (s *Session) snapshot() *ratchetSnapshot {
 		skippedKeysCopy[k] = v
 	}
 
-	adCopy := make([]byte, len(s.AD))
-	copy(adCopy, s.AD)
-	initiatorCopy := make([]byte, len(s.InitiatorSigningKeyBytes))
-	copy(initiatorCopy, s.InitiatorSigningKeyBytes)
-	responderCopy := make([]byte, len(s.ResponderSigningKeyBytes))
-	copy(responderCopy, s.ResponderSigningKeyBytes)
-
 	return &ratchetSnapshot{
-		rootKey:                  rootKeyCopy,
-		currentStep:              stepCopy,
-		steps:                    stepsCopy,
-		skippedKeys:              skippedKeysCopy,
-		ratchetKP:                s.RatchetKP,
-		ad:                       adCopy,
-		initiatorSigningKeyBytes: initiatorCopy,
-		responderSigningKeyBytes: responderCopy,
+		rootKey:     rootKeyCopy,
+		currentStep: stepCopy,
+		steps:       stepsCopy,
+		skippedKeys: skippedKeysCopy,
+		ratchetKP:   s.RatchetKP,
 	}
 }
 
@@ -789,9 +777,6 @@ func (s *Session) restore(snap *ratchetSnapshot) {
 	s.Steps = snap.steps
 	s.SkippedKeys = snap.skippedKeys
 	s.RatchetKP = snap.ratchetKP
-	s.AD = snap.ad
-	s.InitiatorSigningKeyBytes = snap.initiatorSigningKeyBytes
-	s.ResponderSigningKeyBytes = snap.responderSigningKeyBytes
 }
 
 // DecryptSignedMessage decrypts a received message after verifying its HMAC.
