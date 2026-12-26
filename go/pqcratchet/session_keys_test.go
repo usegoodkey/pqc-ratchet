@@ -76,6 +76,82 @@ func TestInitiatorResultDoesNotAliasSession(t *testing.T) {
 	}
 }
 
+// TestLostMessageAfterManyTurns checks that a lost message leaves later ones
+// readable however many turns came before, and that keys of messages known to
+// be missing, and of the latest turns, survive in the full cache.
+func TestLostMessageAfterManyTurns(t *testing.T) {
+	bob, err := pqc.GenerateIdentity(2, 1, 0)
+	must(t, err, "GenerateIdentity bob")
+	alice, bobSess, _ := openSession(t, bob)
+	seal := func(text string) []byte {
+		t.Helper()
+		wire, err := alice.Seal([]byte(text))
+		must(t, err, "Seal")
+		return wire
+	}
+	open := func(wire []byte, want string) {
+		t.Helper()
+		got, err := bobSess.Open(wire)
+		must(t, err, "Open "+want)
+		if string(got) != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+
+	early := seal("early gap")
+	sendRecv(t, alice, bobSess, "after the early gap")
+	sendRecv(t, bobSess, alice, "reply")
+	for range 25 {
+		sendRecv(t, alice, bobSess, "ping")
+		sendRecv(t, bobSess, alice, "pong")
+	}
+
+	sendRecv(t, alice, bobSess, "end of a turn")
+	late := seal("late from the previous turn")
+	sendRecv(t, bobSess, alice, "next turn")
+	sendRecv(t, alice, bobSess, "new epoch")
+	lost := seal("lost")
+	for i := range 3 {
+		open(seal(fmt.Sprintf("after loss %d", i)), fmt.Sprintf("after loss %d", i))
+	}
+	if n := len(bobSess.SkippedKeys); n > pqc.MaxSkip {
+		t.Fatalf("%d cached keys, limit %d", n, pqc.MaxSkip)
+	}
+	open(late, "late from the previous turn")
+	open(lost, "lost")
+	open(early, "early gap")
+}
+
+// TestSkippedKeyCacheFullOfGaps checks that a cache full of keys for messages
+// known to be missing refuses another gap, and that the session stays usable.
+func TestSkippedKeyCacheFullOfGaps(t *testing.T) {
+	bob, err := pqc.GenerateIdentity(2, 1, 0)
+	must(t, err, "GenerateIdentity bob")
+	alice, bobSess, _ := openSession(t, bob)
+	skip := func(n int) []byte {
+		t.Helper()
+		for range n {
+			_, err := alice.Seal(nil)
+			must(t, err, "Seal")
+		}
+		wire, err := alice.Seal([]byte("after the gap"))
+		must(t, err, "Seal")
+		return wire
+	}
+
+	_, err = bobSess.Open(skip(pqc.MaxSkip))
+	must(t, err, "Open after a gap of MaxSkip")
+	sendRecv(t, alice, bobSess, "in order")
+	sendRecv(t, bobSess, alice, "reply")
+	sendRecv(t, alice, bobSess, "new epoch")
+	if _, err := bobSess.Open(skip(1)); !errors.Is(err, pqc.ErrSkippedKeyCapacity) {
+		t.Fatalf("got %v, want ErrSkippedKeyCapacity", err)
+	}
+	if n := len(bobSess.SkippedKeys); n != pqc.MaxSkip {
+		t.Fatalf("%d cached keys, want %d", n, pqc.MaxSkip)
+	}
+}
+
 // TestConcurrentSealOpen checks that a Session may be shared by goroutines:
 // every frame has its own counter and opens, including on the first message.
 func TestConcurrentSealOpen(t *testing.T) {

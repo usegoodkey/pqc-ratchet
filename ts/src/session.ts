@@ -24,6 +24,17 @@ export const ERR_EXPORTER_LENGTH = "pqcratchet: exporter length must be between 
 
 // ─── Session ──────────────────────────────────────────────────────────────────
 
+/** A message key cached for a message that has not arrived. */
+export interface SkippedKey {
+  cipherKey: Uint8Array;
+  /**
+   * Cached when its epoch ended, for a message that may never have been sent.
+   * These make room for other keys when the cache is full; keys of messages
+   * known to be missing do not.
+   */
+  speculative: boolean;
+}
+
 export interface EncryptResult {
   counter: number;
   newRatchetPub: Uint8Array;
@@ -51,7 +62,8 @@ export class Session {
   rootKey: Uint8Array;
   ratchetKP: HybridKEMKeyPair;
   currentStep: KEMRatchetStep | null = null;
-  skippedKeys: Map<string, Uint8Array> = new Map();
+  /** Oldest first, at most MAX_SKIP entries. */
+  skippedKeys: Map<string, SkippedKey> = new Map();
 
   // Session AD = Encode(IK_A.ex) || Encode(IK_B.ex) || transcriptHash
   ad: Uint8Array;
@@ -251,10 +263,10 @@ export class Session {
   ): Promise<Uint8Array> {
     // Check skipped key cache first
     const cacheKey = skippedKeyID(senderRatchetPub, counter);
-    if (this.skippedKeys.has(cacheKey)) {
-      const cipherKey = this.skippedKeys.get(cacheKey)!;
+    const cached = this.skippedKeys.get(cacheKey);
+    if (cached) {
       this.skippedKeys.delete(cacheKey);
-      return this.decryptWithKey(cipherKey, ciphertext, hmacSignature, messageRaw);
+      return this.decryptWithKey(cached.cipherKey, ciphertext, hmacSignature, messageRaw);
     }
 
     // New ratchet epoch?
@@ -265,7 +277,8 @@ export class Session {
 
       // Cache remaining keys from current receiving chain
       if (this.currentStep?.receivingChain) {
-        await this.skipKeys(this.currentStep.receivingChain, MAX_OLD_EPOCH_SKIP, this.currentStep.remoteRatchetKey);
+        const { receivingChain, remoteRatchetKey } = this.currentStep;
+        await this.skipKeys(receivingChain, receivingChain.counter + MAX_OLD_EPOCH_SKIP, remoteRatchetKey, true);
       }
 
       // Create new receiving chain from the ratchet CT
@@ -300,11 +313,8 @@ export class Session {
     if (counter - activeChain.counter > MAX_SKIP) {
       throw new Error(ERR_COUNTER_TOO_LARGE);
     }
-    while (activeChain.counter < counter) {
-      if (this.skippedKeys.size >= MAX_SKIP) throw new Error(ERR_SKIPPED_KEY_CAPACITY);
-      const skippedKey = await activeChain.step();
-      this.skippedKeys.set(skippedKeyID(senderRatchetPub, activeChain.counter - 1), skippedKey);
-    }
+    await this.skipKeys(activeChain, counter, senderRatchetPub, false);
+    if (activeChain.counter < counter) throw new Error(ERR_SKIPPED_KEY_CAPACITY);
 
     const cipherKey = await activeChain.step();
     return this.decryptWithKey(cipherKey, ciphertext, hmacSignature, messageRaw);
@@ -370,14 +380,22 @@ export class Session {
     return this.advanceRootKey(ss);
   }
 
-  private async skipKeys(chain: SymmetricChain | null, max: number, ratchetPub: Uint8Array): Promise<void> {
-    if (!chain) return;
-    let skipped = 0;
-    while (skipped < max && chain.counter < chain.counter + max) {
-      if (this.skippedKeys.size >= MAX_SKIP) break;
-      const key = await chain.step();
-      this.skippedKeys.set(skippedKeyID(ratchetPub, chain.counter - 1), key);
-      skipped++;
+  /** Cache the chain's keys up to target, or until the cache is full of keys that must stay. */
+  private async skipKeys(chain: SymmetricChain, target: number, ratchetPub: Uint8Array, speculative: boolean): Promise<void> {
+    this.evictSpeculativeKeys(this.skippedKeys.size + target - chain.counter - MAX_SKIP);
+    while (chain.counter < target && this.skippedKeys.size < MAX_SKIP) {
+      const cipherKey = await chain.step();
+      this.skippedKeys.set(skippedKeyID(ratchetPub, chain.counter - 1), { cipherKey, speculative });
+    }
+  }
+
+  /** Remove up to n speculative keys from the cache, oldest first. */
+  private evictSpeculativeKeys(n: number): void {
+    for (const [id, key] of this.skippedKeys) {
+      if (n <= 0) return;
+      if (!key.speculative) continue;
+      this.skippedKeys.delete(id);
+      n--;
     }
   }
 
@@ -423,7 +441,7 @@ interface SessionSnapshot {
   rootKey: Uint8Array;
   ratchetKP: HybridKEMKeyPair;
   currentStep: KEMRatchetStep | null;
-  skippedKeys: Map<string, Uint8Array>;
+  skippedKeys: Map<string, SkippedKey>;
 }
 
 function cloneStep(s: KEMRatchetStep): KEMRatchetStep {

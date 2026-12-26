@@ -13,6 +13,8 @@ import {
   marshalSignedMessage,
   unmarshalSignedMessage,
   ERR_HMAC_VERIFY_FAILED,
+  ERR_SKIPPED_KEY_CAPACITY,
+  MAX_SKIP,
   type Identity,
   type Session,
 } from "./index.js";
@@ -173,3 +175,42 @@ test("a failed ratchet step on send keeps the current key pair", async () => {
   expect(dec(await bobSess.open(next))).toBe("second");
   await roundTrip(bobSess, aliceSess, "reply");
 }, 30_000);
+
+// ─── Lost messages ───────────────────────────────────────────────────────────
+
+test("lost message after many turns", async () => {
+  const { aliceSess, bobSess } = await openSession(await generateIdentity(2, 1, 0));
+  const early = await aliceSess.seal(enc("early gap"));
+  await roundTrip(aliceSess, bobSess, "after the early gap");
+  await roundTrip(bobSess, aliceSess, "reply");
+  for (let i = 0; i < 25; i++) {
+    await roundTrip(aliceSess, bobSess, "ping");
+    await roundTrip(bobSess, aliceSess, "pong");
+  }
+
+  await roundTrip(aliceSess, bobSess, "end of a turn");
+  const late = await aliceSess.seal(enc("late from the previous turn"));
+  await roundTrip(bobSess, aliceSess, "next turn");
+  await roundTrip(aliceSess, bobSess, "new epoch");
+  const lost = await aliceSess.seal(enc("lost"));
+  for (let i = 0; i < 3; i++) await roundTrip(aliceSess, bobSess, `after loss ${i}`);
+  expect(bobSess.skippedKeys.size).toBeLessThanOrEqual(MAX_SKIP);
+
+  // Keys of the latest turns, and of messages known to be missing, are kept.
+  expect(dec(await bobSess.open(late))).toBe("late from the previous turn");
+  expect(dec(await bobSess.open(lost))).toBe("lost");
+  expect(dec(await bobSess.open(early))).toBe("early gap");
+}, 60_000);
+
+test("a cache full of real gaps refuses another gap", async () => {
+  const { aliceSess, bobSess } = await openSession(await generateIdentity(2, 1, 0));
+  for (let i = 0; i < MAX_SKIP; i++) await aliceSess.seal(enc(""));
+  await roundTrip(aliceSess, bobSess, "after the gap");
+  await roundTrip(aliceSess, bobSess, "in order");
+  await roundTrip(bobSess, aliceSess, "reply");
+  await roundTrip(aliceSess, bobSess, "new epoch");
+
+  await aliceSess.seal(enc("lost"));
+  await expect(bobSess.open(await aliceSess.seal(enc("after")))).rejects.toThrow(ERR_SKIPPED_KEY_CAPACITY);
+  expect(bobSess.skippedKeys.size).toBe(MAX_SKIP);
+}, 60_000);

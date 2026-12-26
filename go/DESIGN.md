@@ -497,15 +497,17 @@ struct in place), so restoring the pointer correctly restores the old keypair.
 Out-of-order delivery is handled by caching message keys ahead of the current chain counter.
 Two limits apply:
 
-`MaxSkip = 1000` — the maximum number of keys cached across all ratchet epochs. When full,
-`cacheSkippedKeys` returns `ErrSkippedKeyCapacity` (a named sentinel, not `nil`). Messages
-whose keys were not cached cannot be decrypted later. This is a deliberate DoS defence: an
-unbounded cache is exploitable by a sender who forces the receiver to store millions of keys.
+`MaxSkip = 1000` — the maximum number of keys cached across all ratchet epochs. When it is
+full of keys for messages known to be missing, `cacheSkippedKeys` returns
+`ErrSkippedKeyCapacity` (a named sentinel, not `nil`). Messages whose keys were not cached
+cannot be decrypted later. This is a deliberate DoS defence: an unbounded cache is exploitable
+by a sender who forces the receiver to store millions of keys.
 
 `maxOldEpochSkip = 50` — when a new ratchet epoch arrives, the old epoch's chain is drained
 forward by at most 50 keys, caching any messages from the old epoch that might arrive late.
-This limit prevents a new epoch from exhausting the global cache by speculatively caching
-1,000 keys that were never sent.
+These keys are speculative: most belong to messages that were never sent. When the cache needs
+room, the oldest speculative keys are evicted first, so ordinary turns never use up the space
+that a real gap needs.
 
 ---
 

@@ -195,8 +195,8 @@ const MaxSkip = 1000
 const maxRatchetStackSize = 20
 
 // maxOldEpochSkip is the maximum number of keys to cache from a previous ratchet
-// epoch when a new epoch is detected. This bounds the speculative pre-caching of
-// old-epoch out-of-order messages without draining the global MaxSkip budget.
+// epoch when a new epoch is detected, for old-epoch messages that arrive late.
+// These keys are speculative and are evicted first when the cache is full.
 const maxOldEpochSkip = 50
 
 // Info labels for HKDF, per X3DH spec §2.1 ("an ASCII string identifying
