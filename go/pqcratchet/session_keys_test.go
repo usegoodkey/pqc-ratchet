@@ -246,3 +246,64 @@ func TestFailedSendStepKeepsRatchetKey(t *testing.T) {
 	bobSess.CurrentStep.RemoteRatchetKey = remote
 	sendRecv(t, bobSess, alice, "reply")
 }
+
+// TestIdentityUsableWhileAccepting checks that bundles can be built and the
+// identity saved while sessions consume its one-time pre-keys. The race
+// detector does the checking.
+func TestIdentityUsableWhileAccepting(t *testing.T) {
+	const n = 8
+	bob, err := pqc.GenerateIdentity(2, 1, n)
+	must(t, err, "GenerateIdentity bob")
+	alice, err := pqc.GenerateIdentity(1, 0, 0)
+	must(t, err, "GenerateIdentity alice")
+	msgs := make([]*pqc.PreKeyMessage, n)
+	for i := range msgs {
+		bundleWire, err := pqc.MakeBundleWire(bob, 0, i)
+		must(t, err, "MakeBundleWire")
+		bundle, err := pqc.ParseBundleWire(bundleWire)
+		must(t, err, "ParseBundleWire")
+		_, result, err := pqc.CreateSessionInitiator(alice, bundle)
+		must(t, err, "CreateSessionInitiator")
+		msgs[i], err = pqc.ParsePreKeyMessageWire(result.ToPreKeyMessageWire(alice, bundle))
+		must(t, err, "ParsePreKeyMessageWire")
+	}
+
+	var wg sync.WaitGroup
+	accepted := make(chan struct{})
+	wg.Go(func() {
+		defer close(accepted)
+		for _, m := range msgs {
+			if _, err := pqc.CreateSessionResponder(bob, m); err != nil {
+				t.Errorf("CreateSessionResponder: %v", err)
+			}
+		}
+	})
+	whileAccepting := func(f func() error) {
+		wg.Go(func() {
+			for {
+				if err := f(); err != nil {
+					t.Error(err)
+					return
+				}
+				select {
+				case <-accepted:
+					return
+				default:
+				}
+			}
+		})
+	}
+	whileAccepting(func() error {
+		for i := range n {
+			if _, err := pqc.MakeBundleWire(bob, 0, i); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	whileAccepting(func() error {
+		_, err := bob.MarshalJSON()
+		return err
+	})
+	wg.Wait()
+}
