@@ -142,6 +142,7 @@ writeFileSync(
     {
       tsToGoMessages: replyWires,
       replyPlaintexts,
+      registrationId: preKeyMessage.registrationId,
       sessionContextHex: toHex(bobSess.sessionContext),
       transcriptHashHex: toHex(bobSess.transcriptHash),
       exporterHex,

@@ -268,3 +268,10 @@ test("a bundle whose exchange key the identity key did not sign is rejected", as
   await expect(createSessionInitiator(alice, { ...bundle, identityExchangePub: publicKey, exchangeKeySig: mallory.exchangeKeySignature })).rejects.toThrow("exchange key signature");
   await expect(createSessionInitiator(alice, { ...bundle, exchangeKeySig: new Uint8Array(0) })).rejects.toThrow("exchange key signature");
 });
+
+test("registrationId in the PreKeyMessage is the sender's", async () => {
+  const alice = await generateIdentity(1, 0, 0);
+  const bob = await generateIdentity(2, 1, 0);
+  const { preKeyMessage } = await createSessionInitiator(alice, bundleFor(bob, false));
+  expect(preKeyMessage.registrationId).toBe(alice.id);
+});

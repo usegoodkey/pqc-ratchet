@@ -151,7 +151,7 @@ export async function createSessionInitiator(initiatorIdentity: Identity, bundle
   };
 
   const preKeyMessage: PreKeyMessage = {
-    registrationId: bundle.registrationId,
+    registrationId: initiatorIdentity.id,
     identitySigningPub: initiatorIdentity.signingKey.publicKey,
     identityExchangePub: initiatorIdentity.exchangeKey.publicKey,
     exchangeKeySig: initiatorIdentity.exchangeKeySignature,
