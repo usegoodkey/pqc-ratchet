@@ -62,7 +62,7 @@ func (c *SymmetricChain) Step() (cipherKey []byte, err error) {
 //
 //  1. GCM tag (16 bytes, internal to AESGCMEncrypt/Decrypt): authenticates the
 //     plaintext and the session identity. The session AD (Encode(IK_A.ex) ||
-//     Encode(IK_B.ex)) is passed as GCM additionalData, so the tag covers both
+//     Encode(IK_B.ex) || TranscriptHash) is passed as GCM additionalData, so the tag covers both
 //     the ciphertext and the specific Alice↔Bob session. A ciphertext from one
 //     session cannot be opened in a different session.
 //

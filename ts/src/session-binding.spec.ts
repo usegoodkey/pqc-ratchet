@@ -1,6 +1,6 @@
 /**
  * session-binding.spec.ts — session context, responder binding, exporter,
- * and wire version 0x02. Mirrors go/pqcratchet/session_binding_test.go.
+ * and wire version 0x01. Mirrors go/pqcratchet/session_binding_test.go.
  */
 
 import { expect, test } from "vitest";
@@ -225,14 +225,14 @@ test("message size limits on parse", async () => {
   expect(() => unmarshalPreKeyMessageWire(bundled(1_051_425))).toThrow("bundled message length 1051425 exceeds maximum 1051424");
 });
 
-test("version 0x01 frames are rejected", async () => {
-  expect(WIRE_VERSION).toBe(0x02);
+test("frames of another version are rejected", async () => {
+  expect(WIRE_VERSION).toBe(0x01);
   const { aliceSess, pkmBytes } = await establish(new Uint8Array(0));
   const pkm = new Uint8Array(pkmBytes);
-  pkm[0] = 0x01;
+  pkm[0] = 0x02;
   expect(() => unmarshalPreKeyMessageWire(pkm)).toThrow("unsupported version");
   const wire = await aliceSess.seal(enc("x"));
-  wire[0] = 0x01;
+  wire[0] = 0x02;
   expect(() => unmarshalSignedMessage(wire)).toThrow("unsupported version");
 });
 

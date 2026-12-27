@@ -211,14 +211,14 @@ const maxOldEpochSkip = 50
 // infoHybridKEM is also used inside Encapsulate/Decapsulate — interop
 // implementers must use the same string.
 const (
-	_infoKEMInit     = "pqcratchet/v2/KEMInit"
+	_infoKEMInit     = "pqcratchet/v1/KEMInit"
 	_infoRatchet     = "pqcratchet/v1/Ratchet"
 	_infoMessageKeys = "pqcratchet/v1/MessageKeys"
 	_infoHybridKEM   = "pqcratchet/v1/HybridKEM"
-	_infoExporter    = "pqcratchet/v2/Exporter"
+	_infoExporter    = "pqcratchet/v1/Exporter"
 
 	// transcriptLabel prefixes the X3DH transcript that the initiator signs.
-	transcriptLabel = "pqcratchet/v2/X3DH"
+	transcriptLabel = "pqcratchet/v1/X3DH"
 )
 
 // ProtocolID is the protocol identifier that negotiation layers advertise for

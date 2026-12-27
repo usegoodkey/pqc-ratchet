@@ -152,7 +152,7 @@ EK_A       = GenerateKEMKeyPair()   // ephemeral keypair (becomes initial ratche
 
 T        = transcript (below)
 th       = SHA-256(T)
-RK ‖ XS  = HKDF(IKM = 0xFF×32 ‖ ss1 ‖ ss2 [‖ ss3], salt = th, info = "pqcratchet/v2/KEMInit", L = 64)
+RK ‖ XS  = HKDF(IKM = 0xFF×32 ‖ ss1 ‖ ss2 [‖ ss3], salt = th, info = "pqcratchet/v1/KEMInit", L = 64)
 InitiatorSig = ML-DSA-65.Sign(IK_A.sig, T)
 ```
 
@@ -184,8 +184,8 @@ should note this constraint.
 The transcript `T` that Alice signs is (integers big-endian):
 
 ```
-"pqcratchet/v2/X3DH"
-u8   WireVersion                      (0x02)
+"pqcratchet/v1/X3DH"
+u8   WireVersion                      (0x01)
 u32  len(ProtocolID) ‖ ProtocolID     ("pqc-ratchet-0")
 u32  len(ctx)        ‖ ctx            (application session context, ≤ 4096 bytes)
 [32] SHA-256(IK_B.sig)
@@ -201,10 +201,10 @@ Each field is there for a reason.
   another protocol can rely on the transcript to pin which one was used.
 - **Session context.** Binds the application's session (for example a rendezvous session
   id and origin). See the next section.
-- **Bob's keys.** Version 1 signed only Alice's values and the ciphertexts. A PreKeyMessage
+- **Bob's keys.** Were only Alice's values and the ciphertexts signed, a PreKeyMessage
   built for Bob could be delivered to Carol, and Carol would pass the signature check, then
   decapsulate with her own keys. ML-KEM's implicit rejection would give her random secrets,
-  so she would build a session that silently fails at the first message. The same gap let a
+  so she would build a session that silently fails at the first message. The same gap would let a
   relay rewrite the one-time pre-key index in a captured PreKeyMessage and replay it once per
   index, consuming every one-time pre-key Bob had published. Binding `SHA-256(IK_B.sig)`,
   `IK_B.ex`, `SPK_B` and `OPK_B` closes both. `CreateSessionResponder` looks up the pre-keys the
@@ -238,7 +238,7 @@ anyone without a valid signature probe which one-time pre-key slots are still li
 
 ## Session context and channel binding
 
-Wire version 0x02 adds three things aimed at deployments where an intermediary carries the
+Three things are aimed at deployments where an intermediary carries the
 handshake, such as a relay that introduces a desktop agent to a phone.
 
 ### Session context
@@ -263,10 +263,10 @@ cannot continue it.
 
 ### Transcript hash in the AD
 
-The session AD is now `Encode(IK_A.ex) ‖ Encode(IK_B.ex) ‖ th`. Version 1 used only the two
-identity keys, so two sessions between the same identities shared an AD. With `th` in it,
+The session AD is `Encode(IK_A.ex) ‖ Encode(IK_B.ex) ‖ th`. With only the two
+identity keys, two sessions between the same identities would share an AD. With `th` in it,
 every GCM operation and every outer HMAC is tied to one specific handshake, including its
-context and protocol version. The outer HMAC input also now starts with the envelope version
+context and protocol version. The outer HMAC input also starts with the envelope version
 byte, so the version cannot be changed in transit without failing the HMAC.
 
 ### Exporter
@@ -274,7 +274,7 @@ byte, so the version cannot be changed in transit without failing the HMAC.
 `Session.ExportKeyingMaterial(label, context, length)` works like the TLS exporter:
 
 ```
-info = "pqcratchet/v2/Exporter" ‖ u32 len(label) ‖ label ‖ u32 len(context) ‖ context
+info = "pqcratchet/v1/Exporter" ‖ u32 len(label) ‖ label ‖ u32 len(context) ‖ context
 out  = HKDF-Expand(PRK = XS, info, length)       (1 ≤ length ≤ 8160)
 ```
 
@@ -756,7 +756,7 @@ Leakage Secure, and Deniable," which covers a different but related construction
 implementation rests on the ACD19 composition theorem, which provides a formal proof
 framework. The X3DH handshake follows the structure of Hashimoto et al. (PKC 2022) and
 the security argument is sound, but the specific byte-level transcript protocol (the
-v2 transcript `T` described under "What the transcript covers") has not been
+transcript `T` described under "What the transcript covers") has not been
 verified with a symbolic model checker such as ProVerif or CryptoVerif. Signal's PQXDH
 underwent exactly this treatment (Bhargavan et al., USENIX Security 2024), which found
 two issues that were then fixed. A comparable analysis of pqcratchet's handshake would
@@ -766,14 +766,14 @@ All HKDF operations use SHA-256. The info strings are:
 
 | Usage | Info string |
 |-------|-------------|
-| X3DH root key and exporter secret (salt = transcript hash) | `pqcratchet/v2/KEMInit` |
-| Session exporter | `pqcratchet/v2/Exporter` |
+| X3DH root key and exporter secret (salt = transcript hash) | `pqcratchet/v1/KEMInit` |
+| Session exporter | `pqcratchet/v1/Exporter` |
 | KEM ratchet step KDF | `pqcratchet/v1/Ratchet` |
 | Per-message key derivation | `pqcratchet/v1/MessageKeys` |
 | Hybrid KEM secret combiner | `pqcratchet/v1/HybridKEM` |
 
 The hybrid KEM info string is used inside every `Encapsulate` and `Decapsulate` call.
-The X3DH transcript begins with the label `pqcratchet/v2/X3DH` (a signed prefix, not an
+The X3DH transcript begins with the label `pqcratchet/v1/X3DH` (a signed prefix, not an
 HKDF info string). Interop implementations must use the same strings.
 
 ---

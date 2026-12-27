@@ -128,6 +128,6 @@ Tests cover KEM round-trip, DSA sign/verify, the symmetric chain, X3DH on both s
 
 ## Go interop
 
-The wire format (public key and ciphertext layouts, HKDF info strings, transcript structure, wire version 0x02) is identical to the Go implementation. The interop test also checks that both sides agree on the session context, the transcript hash and exporter output. A Go server and TypeScript client can exchange messages directly.
+The wire format (public key and ciphertext layouts, HKDF info strings, transcript structure, wire version 0x01) is identical to the Go implementation. The interop test also checks that both sides agree on the session context, the transcript hash and exporter output. A Go server and TypeScript client can exchange messages directly.
 
 Private key storage differs: Go stores the 64-byte ML-KEM seed; TypeScript stores the 2400-byte expanded secret key. Both produce identical public keys and ciphertexts.

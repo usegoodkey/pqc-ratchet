@@ -128,7 +128,7 @@ export class Session {
    * exporter. Both peers get the same output for the same label and context.
    * Matches Go's Session.ExportKeyingMaterial:
    *
-   *   info = "pqcratchet/v2/Exporter" || u32 len(label) || label || u32 len(context) || context
+   *   info = "pqcratchet/v1/Exporter" || u32 len(label) || label || u32 len(context) || context
    *   out  = HKDF-Expand(PRK=exporterSecret, info, length)
    *
    * The exporter secret does not ratchet, so the output is stable for the

@@ -126,14 +126,14 @@ fmt.Println(string(plaintext)) // "hello"
 
 ### Session context and exporter
 
-Wire version 0x02 lets the initiator bind an application session context (for example a
-rendezvous session id and origin) into the signed handshake, binds each PreKeyMessage to the
-responder it was built for, puts the transcript hash in the session AD, and adds a TLS-style
-exporter for channel binding. Go uses `CreateSessionInitiatorWithContext` and
+The initiator can bind an application session context (for example a
+rendezvous session id and origin) into the signed handshake, each PreKeyMessage is bound to the
+responder it was built for, the session AD holds the transcript hash, and a TLS-style
+exporter gives channel binding. Go uses `CreateSessionInitiatorWithContext` and
 `Session.ExportKeyingMaterial`; TypeScript takes the context as the third argument to
 `createSessionInitiator` and exposes `session.exportKeyingMaterial`. The responder must
 check the context it receives. Details are in `go/DESIGN.md`, "Session context and channel
-binding". Version 0x01 frames are rejected.
+binding". Frames of another wire version than 0x01 are rejected.
 
 ### Pairing code
 

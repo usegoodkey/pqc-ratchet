@@ -8,16 +8,13 @@ package pqcratchet
 // written raw.
 //
 // All message types begin with a 1-byte version field. The current version is
-// WireVersion (0x02). Parsers must reject messages with unknown versions.
-// Version 0x02 added the session context to the PreKeyMessage, the v2 X3DH
-// transcript, the transcript hash in the session AD, and the version byte in
-// the message HMAC input. Version 0x01 is not accepted.
+// WireVersion (0x01). Parsers must reject messages with unknown versions.
 //
 // # Message types
 //
 // PreKeyBundle (server → client on connection):
 //
-//	[1]                   Version (0x02)
+//	[1]                   Version (0x01)
 //	[4]                   RegistrationID
 //	[4]                   SignedPreKeyIndex
 //	[DSAPublicKeySize]    SigningPubKey
@@ -31,7 +28,7 @@ package pqcratchet
 //
 // PreKeyMessage (initiator → responder):
 //
-//	[1]                    Version (0x02)
+//	[1]                    Version (0x01)
 //	[4]                    RegistrationID
 //	[4]                    SignedPreKeyIndex
 //	[4]                    OneTimePreKeyIndex (-1 as 0xFFFFFFFF if none)
@@ -68,7 +65,7 @@ package pqcratchet
 //
 // MessageSignedProtocol (outer envelope):
 //
-//	[1]   Version (0x02)
+//	[1]   Version (0x01)
 //	[32]  Signature  (HMAC-SHA-256, 32 bytes)
 //	[4]   MessageLen
 //	[...] MessageBytes (serialised MessageProtocol)
@@ -93,9 +90,9 @@ package pqcratchet
 //
 // All HKDF operations use SHA-256. The info strings are (for interop reference):
 //
-//	Session key derivation:  "pqcratchet/v2/KEMInit"   (salt = transcript hash)
-//	Exporter:                "pqcratchet/v2/Exporter"
-//	X3DH transcript label:   "pqcratchet/v2/X3DH"
+//	Session key derivation:  "pqcratchet/v1/KEMInit"   (salt = transcript hash)
+//	Exporter:                "pqcratchet/v1/Exporter"
+//	X3DH transcript label:   "pqcratchet/v1/X3DH"
 //	Ratchet step KDF:        "pqcratchet/v1/Ratchet"
 //	Message key derivation:  "pqcratchet/v1/MessageKeys"
 //	Hybrid KEM combiner:     "pqcratchet/v1/HybridKEM"  ← used inside every Encap/Decap
@@ -109,7 +106,7 @@ import (
 
 // WireVersion is the current protocol wire format version.
 // Increment on any breaking wire format change.
-const WireVersion = byte(0x02)
+const WireVersion = byte(0x01)
 
 // maxCiphertextSize is the maximum allowed GCM output length (plaintext + 16-byte tag)
 // in a message. Prevents OOM allocation from untrusted length fields. The effective
@@ -173,7 +170,20 @@ func MarshalBundleWire(b *BundleWire) []byte {
 	return buf
 }
 
-// UnmarshalBundleWire deserialises a BundleWire from r.
+// expectEnd returns an error if r has bytes left.
+func expectEnd(r io.Reader) error {
+	switch _, err := io.ReadFull(r, make([]byte, 1)); {
+	case err == nil:
+		return errors.New("unexpected trailing bytes")
+	case errors.Is(err, io.EOF):
+		return nil
+	default:
+		return err
+	}
+}
+
+// UnmarshalBundleWire deserialises a BundleWire from r and reads r to its end.
+// Bytes after the bundle are an error.
 func UnmarshalBundleWire(r io.Reader) (*BundleWire, error) {
 	ver := make([]byte, 1)
 	if err := readFull(r, ver); err != nil {
@@ -220,6 +230,9 @@ func UnmarshalBundleWire(r io.Reader) (*BundleWire, error) {
 		if b.OneTimePreKeyIndex, err = readUint32(r); err != nil {
 			return nil, fmt.Errorf("bundle: oneTimePreKeyIndex: %w", err)
 		}
+	}
+	if err = expectEnd(r); err != nil {
+		return nil, fmt.Errorf("bundle: %w", err)
 	}
 	return b, nil
 }
@@ -348,7 +361,8 @@ func MarshalPreKeyMessageWire(m *PreKeyMessageWire) []byte {
 	return buf
 }
 
-// UnmarshalPreKeyMessageWire deserialises a PreKeyMessageWire from r.
+// UnmarshalPreKeyMessageWire deserialises a PreKeyMessageWire from r and reads r
+// to its end. Bytes after the message are an error.
 func UnmarshalPreKeyMessageWire(r io.Reader) (*PreKeyMessageWire, error) {
 	ver := make([]byte, 1)
 	if err := readFull(r, ver); err != nil {
@@ -427,6 +441,9 @@ func UnmarshalPreKeyMessageWire(r io.Reader) (*PreKeyMessageWire, error) {
 		if err = readFull(r, m.SignedMessageBytes); err != nil {
 			return nil, fmt.Errorf("preKeyMsg: signedMessage: %w", err)
 		}
+	}
+	if err = expectEnd(r); err != nil {
+		return nil, fmt.Errorf("preKeyMsg: %w", err)
 	}
 	return m, nil
 }
