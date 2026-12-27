@@ -2,8 +2,9 @@
 
 **Version reviewed:** initial v0 implementation  
 **Review date:** 2025  
-**Reviewer:** internal + LLM-assisted (GPT-4, Gemini, Grok cross-checked)  
-**Go implementation review:** separate document — all findings fixed in `dcb9357`
+**Reviewer:** internal + LLM-assisted (GPT-4, Gemini, Grok cross-checked)
+
+The review covers the initial implementation, not later changes to the code.
 
 ---
 
@@ -159,25 +160,15 @@ All WebCrypto calls use `toBuffer()`.
   (documented in `DESIGN.md §What is not implemented`).
 - **No audit of `@noble/post-quantum` internals.** The library has not been
   independently audited; its README lists only a self-audit by its author. It is
-  not CMVP-validated. (Corrected December 2026: this review first said that Trail
-  of Bits had audited the library.)
+  not CMVP-validated.
 - **No review of WebCrypto implementation quality** in any specific runtime
   (Node.js, browsers, Deno, Bun). We assume the runtime's WebCrypto is correct.
 
 ---
 
-## Test coverage
+## Tests
 
-| Category                                      | Tests  |
-| --------------------------------------------- | ------ |
-| KEM round-trip, wrong key, sizes, determinism | 5      |
-| DSA sign/verify, wrong key, tamper            | 3      |
-| Symmetric chain, message key derivation       | 2      |
-| X3DH both sides, no OPK, invalid sig          | 3      |
-| Full handshake + encrypt/decrypt              | 1      |
-| Multi-turn bidirectional messaging            | 1      |
-| OPK restoration on auth failure               | 1      |
-| **Total**                                     | **16** |
-
-The interop test (`TestInteropGoTS` in the Go repo) adds cross-implementation
-validation: 5 Go→TS messages and 3 TS→Go replies, all decrypted correctly.
+The TypeScript tests are in `ts/src/*.spec.ts`. `TestInteropGoTS` and
+`TestInteropGoTSInitiator` in `go/pqcratchet` check the two implementations
+against each other, with Go and then TypeScript starting the session. CI runs
+all of them.
