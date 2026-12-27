@@ -102,6 +102,7 @@ package pqcratchet
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 )
@@ -265,7 +266,7 @@ func ParseBundleWire(b *BundleWire) (*PreKeyBundle, error) {
 
 // MakeBundleWire builds a BundleWire from an Identity and signed pre-key index.
 func MakeBundleWire(id *Identity, spkIndex int, opkIndex int) (*BundleWire, error) {
-	if spkIndex >= len(id.SignedPreKeys) {
+	if spkIndex < 0 || spkIndex >= len(id.SignedPreKeys) {
 		return nil, fmt.Errorf("signed pre-key index %d out of range", spkIndex)
 	}
 	sigPubBytes := DSAPublicKeyBytes(id.SigningKey.Public)
@@ -280,6 +281,8 @@ func MakeBundleWire(id *Identity, spkIndex int, opkIndex int) (*BundleWire, erro
 	copy(b.SignedPreKeyPub[:], id.SignedPreKeys[spkIndex].Public[:])
 	copy(b.SignedPreKeySig[:], id.SignedPreKeySigs[spkIndex])
 
+	id.mu.Lock()
+	defer id.mu.Unlock()
 	if opkIndex >= 0 && opkIndex < len(id.PreKeys) && id.PreKeys[opkIndex] != nil {
 		b.HasOneTimePreKey = true
 		copy(b.OneTimePreKeyPub[:], id.PreKeys[opkIndex].Public[:])
@@ -575,7 +578,7 @@ func MarshalSignedMessage(inner []byte, hmacKey, ad, initiatorSigKey, responderS
 // DecryptSignedMessage method handles HMAC verification after key derivation.
 func UnmarshalSignedMessage(b []byte) (*ParsedMessageSigned, error) {
 	if len(b) < 1+32+4 {
-		return nil, fmt.Errorf("signedMsg: too short")
+		return nil, errors.New("signedMsg: too short")
 	}
 	if b[0] != WireVersion {
 		return nil, fmt.Errorf("signedMsg: unsupported wire version 0x%02x (want 0x%02x)", b[0], WireVersion)
@@ -589,7 +592,7 @@ func UnmarshalSignedMessage(b []byte) (*ParsedMessageSigned, error) {
 	msgLen := binary.BigEndian.Uint32(b[:4])
 	b = b[4:]
 	if uint32(len(b)) < msgLen {
-		return nil, fmt.Errorf("signedMsg: message truncated")
+		return nil, errors.New("signedMsg: message truncated")
 	}
 	msgRaw := b[:msgLen]
 	if uint32(len(b)) != msgLen {

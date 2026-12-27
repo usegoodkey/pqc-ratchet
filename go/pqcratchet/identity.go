@@ -23,7 +23,8 @@ import (
 
 // Identity holds the long-term key material for a local peer.
 type Identity struct {
-	// mu protects PreKeys against concurrent OPK reservation in CreateSessionResponder.
+	// mu protects PreKeys: CreateSessionResponder takes one-time pre-keys from
+	// it while other goroutines build bundles or save the identity.
 	mu sync.Mutex
 
 	ID          int
@@ -175,6 +176,7 @@ func (id *Identity) MarshalJSON() ([]byte, error) {
 		ji.SignedPreKeyPubs = append(ji.SignedPreKeyPubs, hex.EncodeToString(kp.Public[:]))
 		ji.SignedPreKeySigs = append(ji.SignedPreKeySigs, hex.EncodeToString(id.SignedPreKeySigs[i]))
 	}
+	id.mu.Lock()
 	for _, kp := range id.PreKeys {
 		if kp == nil {
 			ji.PreKeyPrivs = append(ji.PreKeyPrivs, "")
@@ -184,6 +186,7 @@ func (id *Identity) MarshalJSON() ([]byte, error) {
 		ji.PreKeyPrivs = append(ji.PreKeyPrivs, hex.EncodeToString(kp.Private[:]))
 		ji.PreKeyPubs = append(ji.PreKeyPubs, hex.EncodeToString(kp.Public[:]))
 	}
+	id.mu.Unlock()
 
 	return json.Marshal(ji)
 }

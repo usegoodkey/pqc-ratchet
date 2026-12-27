@@ -37,6 +37,7 @@ async function start({ bundle, contextHex, exporterLabel }) {
       registrationId: bundle.registrationId,
       identitySigningPub: fromHex(bundle.identitySigningPub),
       identityExchangePub: fromHex(bundle.identityExchangePub),
+      exchangeKeySig: fromHex(bundle.exchangeKeySig),
       signedPreKeyPub: fromHex(bundle.signedPreKeyPub),
       signedPreKeyIndex: bundle.signedPreKeyIndex,
       signedPreKeySig: fromHex(bundle.signedPreKeySig),

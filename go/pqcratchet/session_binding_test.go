@@ -371,3 +371,32 @@ func mustBundle(t *testing.T, id *pqc.Identity) *pqc.PreKeyBundle {
 	must(t, err, "ParseBundleWire")
 	return b
 }
+
+// TestParserSizeLimits checks the exact length limits of the message and
+// bundled message parsers. The TypeScript test "message size limits on parse"
+// uses the same numbers.
+func TestParserSizeLimits(t *testing.T) {
+	message := func(length int) []byte {
+		return pqc.MarshalMessageProtocol(&pqc.ParsedMessageProtocol{
+			SenderRatchetPub: &pqc.HybridKEMPublicKey{},
+			CipherText:       make([]byte, length),
+		})
+	}
+	m, err := pqc.UnmarshalMessageProtocol(message(1_048_576))
+	must(t, err, "message at the limit")
+	if len(m.CipherText) != 1_048_576 {
+		t.Fatalf("ciphertext length %d", len(m.CipherText))
+	}
+	if _, err := pqc.UnmarshalMessageProtocol(message(1_048_577)); err == nil {
+		t.Fatal("message over the limit was accepted")
+	}
+
+	bundled := func(length int) *bytes.Reader {
+		return bytes.NewReader(pqc.MarshalPreKeyMessageWire(&pqc.PreKeyMessageWire{SignedMessageBytes: make([]byte, length)}))
+	}
+	_, err = pqc.UnmarshalPreKeyMessageWire(bundled(1_051_424))
+	must(t, err, "bundled message at the limit")
+	if _, err := pqc.UnmarshalPreKeyMessageWire(bundled(1_051_425)); err == nil {
+		t.Fatal("bundled message over the limit was accepted")
+	}
+}

@@ -13,6 +13,7 @@ import {
   type PreKeyMessage,
   marshalPreKeyMessageWire,
   unmarshalPreKeyMessageWire,
+  marshalMessageProtocol,
   unmarshalSignedMessage,
   unmarshalMessageProtocol,
   DSA_PUBLIC_KEY_SIZE,
@@ -21,6 +22,7 @@ import {
   WIRE_VERSION,
   NO_ONE_TIME_PRE_KEY,
   MAX_SESSION_CONTEXT_SIZE,
+  MAX_CIPHERTEXT_SIZE,
   HYBRID_PUBLIC_KEY_SIZE,
   ERR_SESSION_CONTEXT_TOO_LARGE,
   ERR_EXPORTER_LENGTH,
@@ -34,6 +36,7 @@ function bundleFor(id: Identity, withOPK = true): PreKeyBundle {
     registrationId: id.id,
     identitySigningPub: id.signingKey.publicKey,
     identityExchangePub: id.exchangeKey.publicKey,
+    exchangeKeySig: id.exchangeKeySignature,
     signedPreKeyPub: id.signedPreKeys[0].publicKey,
     signedPreKeyIndex: 0,
     signedPreKeySig: id.signedPreKeySigs[0],
@@ -202,6 +205,26 @@ test("session context size limit", async () => {
   await createSessionInitiator(alice, bundleFor(bob, false), new Uint8Array(MAX_SESSION_CONTEXT_SIZE));
 });
 
+// Mirrors TestParserSizeLimits in Go: both languages accept and refuse the same lengths.
+test("message size limits on parse", async () => {
+  const message = (length: number) =>
+    marshalMessageProtocol({
+      counter: 0,
+      senderRatchetPub: new Uint8Array(HYBRID_PUBLIC_KEY_SIZE),
+      ratchetCT: null,
+      ciphertext: new Uint8Array(length),
+    });
+  expect(MAX_CIPHERTEXT_SIZE).toBe(1_048_576);
+  expect(unmarshalMessageProtocol(message(1_048_576)).ciphertext.length).toBe(1_048_576);
+  expect(() => unmarshalMessageProtocol(message(1_048_577))).toThrow("ciphertext length 1048577 exceeds maximum 1048576");
+
+  const { pkmBytes } = await establish(new Uint8Array(0));
+  const preKeyMessage = unmarshalPreKeyMessageWire(pkmBytes);
+  const bundled = (length: number) => marshalPreKeyMessageWire({ ...preKeyMessage, signedMessageBytes: new Uint8Array(length) });
+  expect(unmarshalPreKeyMessageWire(bundled(1_051_424)).signedMessageBytes.length).toBe(1_051_424);
+  expect(() => unmarshalPreKeyMessageWire(bundled(1_051_425))).toThrow("bundled message length 1051425 exceeds maximum 1051424");
+});
+
 test("version 0x01 frames are rejected", async () => {
   expect(WIRE_VERSION).toBe(0x02);
   const { aliceSess, pkmBytes } = await establish(new Uint8Array(0));
@@ -254,4 +277,23 @@ test("sessions with the same identities and empty context have distinct ADs", as
   const s1 = await createSessionInitiator(alice, bundleFor(bob, false));
   const s2 = await createSessionInitiator(alice, bundleFor(bob, false));
   expect(s1.session.ad).not.toEqual(s2.session.ad);
+});
+
+test("a bundle whose exchange key the identity key did not sign is rejected", async () => {
+  const alice = await generateIdentity(1, 0, 0);
+  const bob = await generateIdentity(2, 1, 0);
+  const mallory = await generateIdentity(3, 1, 0);
+  const bundle = bundleFor(bob, false);
+  const { publicKey } = mallory.exchangeKey;
+
+  await expect(createSessionInitiator(alice, { ...bundle, identityExchangePub: publicKey })).rejects.toThrow("exchange key signature");
+  await expect(createSessionInitiator(alice, { ...bundle, identityExchangePub: publicKey, exchangeKeySig: mallory.exchangeKeySignature })).rejects.toThrow("exchange key signature");
+  await expect(createSessionInitiator(alice, { ...bundle, exchangeKeySig: new Uint8Array(0) })).rejects.toThrow("exchange key signature");
+});
+
+test("registrationId in the PreKeyMessage is the sender's", async () => {
+  const alice = await generateIdentity(1, 0, 0);
+  const bob = await generateIdentity(2, 1, 0);
+  const { preKeyMessage } = await createSessionInitiator(alice, bundleFor(bob, false));
+  expect(preKeyMessage.registrationId).toBe(alice.id);
 });

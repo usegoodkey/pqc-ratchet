@@ -93,6 +93,7 @@ package pqcratchet
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 
@@ -298,7 +299,7 @@ func AuthenticateB(
 	initiatorSig []byte,
 ) (*KEMResponderResult, error) {
 	if (oneTimePreKeyPriv == nil) != (responder == nil || responder.OneTimePreKeyPub == nil) {
-		return nil, fmt.Errorf("pqcratchet: responder one-time pre-key public and private keys must be supplied together")
+		return nil, errors.New("pqcratchet: responder one-time pre-key public and private keys must be supplied together")
 	}
 	th, err := verifyInitiatorTranscript(responder, initiatorSigningPub, initiatorExchangePub, baseKey, ct1, ct2, ct4, sessionContext, initiatorSig)
 	if err != nil {
@@ -371,9 +372,9 @@ func deriveResponderKeys(
 			return nil, fmt.Errorf("x3dh decap KEM3 (OPK): %w", err)
 		}
 	case oneTimePreKeyPriv != nil && ct4 == nil:
-		return nil, fmt.Errorf("x3dh: have OPK private key but initiator sent no CT4")
+		return nil, errors.New("x3dh: have OPK private key but initiator sent no CT4")
 	case oneTimePreKeyPriv == nil && ct4 != nil:
-		return nil, fmt.Errorf("x3dh: initiator sent CT4 but no OPK private key available")
+		return nil, errors.New("x3dh: initiator sent CT4 but no OPK private key available")
 	}
 
 	rootKey, exporterSecret, err := deriveKEMRootKey(ss1, ss2, ss3, th)
@@ -385,7 +386,7 @@ func deriveResponderKeys(
 
 func (k *ResponderKeys) validate() error {
 	if k == nil || k.ExchangePub == nil || k.SignedPreKeyPub == nil {
-		return fmt.Errorf("pqcratchet: responder keys incomplete")
+		return errors.New("pqcratchet: responder keys incomplete")
 	}
 	if len(k.SigningPubBytes) != DSAPublicKeySize {
 		return fmt.Errorf("pqcratchet: responder signing key must be %d bytes, got %d", DSAPublicKeySize, len(k.SigningPubBytes))

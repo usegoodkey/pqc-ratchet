@@ -177,7 +177,6 @@ import "errors"
 var (
 	ErrInvalidSignature       = errors.New("pqcratchet: invalid signature")
 	ErrDecryptionFailed       = errors.New("pqcratchet: decryption failed")
-	ErrBadPadding             = errors.New("pqcratchet: invalid PKCS7 padding")
 	ErrDuplicateMessage       = errors.New("pqcratchet: duplicate message counter")
 	ErrCounterTooLarge        = errors.New("pqcratchet: message counter exceeds max skip")
 	ErrHMACVerifyFailed       = errors.New("pqcratchet: HMAC verification failed")
@@ -185,6 +184,7 @@ var (
 	ErrMissingSigningKey      = errors.New("pqcratchet: session missing signing keys for HMAC verification")
 	ErrSkippedKeyCapacity     = errors.New("pqcratchet: skipped key cache full — some out-of-order messages may be unrecoverable")
 	ErrSessionContextTooLarge = errors.New("pqcratchet: session context exceeds MaxSessionContextSize")
+	ErrMessageTooLarge        = errors.New("pqcratchet: message exceeds 1 MiB with its tag")
 	ErrExporterLength         = errors.New("pqcratchet: exporter length must be between 1 and 8160 bytes")
 )
 
@@ -195,8 +195,8 @@ const MaxSkip = 1000
 const maxRatchetStackSize = 20
 
 // maxOldEpochSkip is the maximum number of keys to cache from a previous ratchet
-// epoch when a new epoch is detected. This bounds the speculative pre-caching of
-// old-epoch out-of-order messages without draining the global MaxSkip budget.
+// epoch when a new epoch is detected, for old-epoch messages that arrive late.
+// These keys are speculative and are evicted first when the cache is full.
 const maxOldEpochSkip = 50
 
 // Info labels for HKDF, per X3DH spec §2.1 ("an ASCII string identifying

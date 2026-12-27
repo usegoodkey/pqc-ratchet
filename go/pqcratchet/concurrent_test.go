@@ -67,3 +67,82 @@ func TestOPKConcurrentReservation(t *testing.T) {
 		t.Errorf("expected exactly 1 successful OPK use, got %d", nSuccess)
 	}
 }
+
+// TestConcurrentSealAndFailedOpen verifies that concurrent Seal calls do not
+// race with failed Open calls that trigger session.restore rollback.
+func TestConcurrentSealAndFailedOpen(t *testing.T) {
+	alice, err := pqc.GenerateIdentity(1, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := pqc.GenerateIdentity(2, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundleWire, err := pqc.MakeBundleWire(bob, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := pqc.ParseBundleWire(bundleWire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aliceSess, result, err := pqc.CreateSessionInitiator(alice, bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkmWire := buildPKMWire(t, alice, bundle, result)
+	pkm, err := pqc.ParsePreKeyMessageWire(pkmWire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bobSess, err := pqc.CreateSessionResponder(bob, pkm)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	validFrame, err := bobSess.Seal([]byte("hello"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Flip a bit in the HMAC so Open enters DecryptSignedMessage and triggers restore.
+	badFrame := append([]byte(nil), validFrame...)
+	badFrame[len(badFrame)-1] ^= 0xff
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 40; i++ {
+			if _, err := aliceSess.Seal([]byte("ping")); err != nil {
+				t.Errorf("Seal: %v", err)
+				return
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 40; i++ {
+			if _, err := aliceSess.Open(badFrame); err == nil {
+				t.Errorf("expected tampered frame to fail")
+				return
+			}
+		}
+	}()
+	wg.Wait()
+}
+
+// TestNegativeSignedPreKeyIndexRejected checks that negative signed pre-key
+// indices return an error rather than panicking.
+func TestNegativeSignedPreKeyIndexRejected(t *testing.T) {
+	bob, err := pqc.GenerateIdentity(2, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pqc.MakeBundleWire(bob, -1, -1); err == nil {
+		t.Fatal("MakeBundleWire accepted negative spkIndex")
+	}
+	if _, err := pqc.CreateSessionResponder(bob, &pqc.PreKeyMessage{SignedPreKeyIndex: -1}); err == nil {
+		t.Fatal("CreateSessionResponder accepted negative SignedPreKeyIndex")
+	}
+}

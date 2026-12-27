@@ -37,7 +37,7 @@
  *   []byte  signedMessage
  */
 
-import { HYBRID_PUBLIC_KEY_SIZE, HYBRID_CIPHERTEXT_SIZE, DSA_PUBLIC_KEY_SIZE, DSA_SIGNATURE_SIZE, MAX_SESSION_CONTEXT_SIZE } from "./constants.js";
+import { HYBRID_PUBLIC_KEY_SIZE, HYBRID_CIPHERTEXT_SIZE, DSA_PUBLIC_KEY_SIZE, DSA_SIGNATURE_SIZE, MAX_CIPHERTEXT_SIZE, MAX_SESSION_CONTEXT_SIZE, MAX_SIGNED_MESSAGE_SIZE } from "./constants.js";
 import { concat } from "./crypto.js";
 
 /**
@@ -106,6 +106,7 @@ export function unmarshalMessageProtocol(b: Uint8Array): MessageProtocol {
   const ctLen = readU32(b, off);
   off += 4;
 
+  if (ctLen > MAX_CIPHERTEXT_SIZE) throw new Error(`wire: ciphertext length ${ctLen} exceeds maximum ${MAX_CIPHERTEXT_SIZE}`);
   if (b.length < off + ctLen) throw new Error("wire: message truncated (ciphertext)");
   const ciphertext = b.slice(off, off + ctLen);
   off += ctLen;
@@ -241,6 +242,7 @@ export function unmarshalPreKeyMessageWire(b: Uint8Array): PreKeyMessageWire {
   if (b.length < off + 4) throw new Error("wire: preKeyMsg too short (msgLen)");
   const msgLen = readU32(b, off);
   off += 4;
+  if (msgLen > MAX_SIGNED_MESSAGE_SIZE) throw new Error(`wire: bundled message length ${msgLen} exceeds maximum ${MAX_SIGNED_MESSAGE_SIZE}`);
   const signedMessageBytes = msgLen > 0 ? b.slice(off, off + msgLen) : new Uint8Array(0);
   off += msgLen;
 

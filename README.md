@@ -86,6 +86,7 @@ const bundle = {
   registrationId:      bob.id,
   identitySigningPub:  bob.signingKey.publicKey,
   identityExchangePub: bob.exchangeKey.publicKey,
+  exchangeKeySig:      bob.exchangeKeySignature,
   signedPreKeyPub:     bob.signedPreKeys[0].publicKey,
   signedPreKeyIndex:   0,
   signedPreKeySig:     bob.signedPreKeySigs[0],
@@ -169,9 +170,7 @@ Each side fixes its nonce before learning the other's, so a man-in-the-middle ca
 | Verify (constant time) | `VerifyChallengeCommit` | `verifyChallengeCommit` |
 | PIN | `ComputeChallengeV2` | `computeChallengeV2` |
 
-The earlier `ComputeChallenge` / `computeChallenge` (label `"pqcratchet/v1/Challenge"`, keys only) is deprecated: without nonces, a man-in-the-middle who can generate ~10^6 key pairs can make both sides show the same PIN.
-
-Shared vectors live in `go/pqcratchet/testdata/challenge_v2_vectors.json` (and `challenge_vectors.json` for the deprecated PIN). Regenerate both with `go run ./cmd/challenge_vectors_gen pqcratchet/testdata` from `go/`.
+Shared vectors live in `go/pqcratchet/testdata/challenge_v2_vectors.json`. Regenerate them with `go run ./cmd/challenge_vectors_gen pqcratchet/testdata` from `go/`.
 
 ## Repository layout
 

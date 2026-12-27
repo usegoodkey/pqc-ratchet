@@ -63,6 +63,7 @@ func runTSInitiator(t *testing.T, node, script string, bob *pqc.Identity, opk in
 		"registrationId":      b.RegistrationID,
 		"identitySigningPub":  hex.EncodeToString(b.SigningPub[:]),
 		"identityExchangePub": hex.EncodeToString(b.ExchangePub[:]),
+		"exchangeKeySig":      hex.EncodeToString(b.ExchangeKeySig[:]),
 		"signedPreKeyPub":     hex.EncodeToString(b.SignedPreKeyPub[:]),
 		"signedPreKeyIndex":   b.SignedPreKeyIndex,
 		"signedPreKeySig":     hex.EncodeToString(b.SignedPreKeySig[:]),
@@ -89,6 +90,9 @@ func runTSInitiator(t *testing.T, node, script string, bob *pqc.Identity, opk in
 	sess, err := pqc.CreateSessionResponder(bob, pkm)
 	must(t, err, "CreateSessionResponder")
 
+	if sess.RemoteIdentity.ID != 7 {
+		t.Fatalf("remote identity id %d, want the TS initiator's 7", sess.RemoteIdentity.ID)
+	}
 	if !bytes.Equal(sess.SessionContext, sessionContext) {
 		t.Fatalf("session context %x, want %x", sess.SessionContext, sessionContext)
 	}

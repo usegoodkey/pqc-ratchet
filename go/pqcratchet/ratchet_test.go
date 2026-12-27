@@ -17,6 +17,7 @@ package pqcratchet_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	pqc "github.com/usegoodkey/pqc-ratchet/go/pqcratchet"
@@ -77,13 +78,13 @@ func TestKEMPubContextConsistency(t *testing.T) {
 }
 
 func TestKEMSizes(t *testing.T) {
-	kp, err := pqc.GenerateKEMKeyPair(nil)
+	_, err := pqc.GenerateKEMKeyPair(nil)
 	must(t, err, "GenerateKEMKeyPair")
-	if len(kp.Public) != pqc.HybridPublicKeySize {
-		t.Fatalf("public key size: want %d, got %d", pqc.HybridPublicKeySize, len(kp.Public))
+	if len(pqc.HybridKEMPublicKey{}) != pqc.HybridPublicKeySize {
+		t.Fatalf("public key size: want %d, got %d", pqc.HybridPublicKeySize, len(pqc.HybridKEMPublicKey{}))
 	}
-	if len(kp.Private) != pqc.HybridPrivateKeySize {
-		t.Fatalf("private key size: want %d, got %d", pqc.HybridPrivateKeySize, len(kp.Private))
+	if len(pqc.HybridKEMPrivateKey{}) != pqc.HybridPrivateKeySize {
+		t.Fatalf("private key size: want %d, got %d", pqc.HybridPrivateKeySize, len(pqc.HybridKEMPrivateKey{}))
 	}
 }
 
@@ -826,7 +827,7 @@ func TestSkippedKeyCapacitySentinel(t *testing.T) {
 	if pqc.ErrSkippedKeyCapacity == nil {
 		t.Fatal("ErrSkippedKeyCapacity must not be nil")
 	}
-	if pqc.ErrSkippedKeyCapacity == pqc.ErrHMACVerifyFailed {
+	if errors.Is(pqc.ErrSkippedKeyCapacity, pqc.ErrHMACVerifyFailed) {
 		t.Fatal("ErrSkippedKeyCapacity must be distinct from other errors")
 	}
 	_ = extra1

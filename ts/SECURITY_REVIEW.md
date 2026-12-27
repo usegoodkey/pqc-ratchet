@@ -2,8 +2,9 @@
 
 **Version reviewed:** initial v0 implementation  
 **Review date:** 2025  
-**Reviewer:** internal + LLM-assisted (GPT-4, Gemini, Grok cross-checked)  
-**Go implementation review:** separate document — all findings fixed in `dcb9357`
+**Reviewer:** internal + LLM-assisted (GPT-4, Gemini, Grok cross-checked)
+
+The review covers the initial implementation, not later changes to the code.
 
 ---
 
@@ -91,10 +92,11 @@ internal call site inlined as `concat(...)`). `WIRE_VERSION` removed from
 
 The Go implementation required a `sync.Mutex` fix (finding C1 in the Go review)
 to prevent a TOCTOU race on OPK consumption under concurrent goroutines.
-JavaScript/Node.js is single-threaded with a cooperative event loop: two `async`
-function calls cannot interleave during synchronous code. The OPK slot
-read-then-nil in `createSessionResponder` is executed synchronously before the
-first `await`, so no concurrent access is possible.
+JavaScript runs synchronous code without interleaving, but `createSessionResponder`
+awaits the transcript signature check between reading the OPK slot and clearing it,
+so another call can take the same key in between. After the await it compares the
+slot with the key it read and clears it in one synchronous step. If the slot has
+changed, it fails with `one-time pre-key N already used`, so no key is used twice.
 
 **No fix required.** A comment documents this explicitly in `identity.ts`.
 
@@ -158,25 +160,15 @@ All WebCrypto calls use `toBuffer()`.
   (documented in `DESIGN.md §What is not implemented`).
 - **No audit of `@noble/post-quantum` internals.** The library has not been
   independently audited; its README lists only a self-audit by its author. It is
-  not CMVP-validated. (Corrected December 2026: this review first said that Trail
-  of Bits had audited the library.)
+  not CMVP-validated.
 - **No review of WebCrypto implementation quality** in any specific runtime
   (Node.js, browsers, Deno, Bun). We assume the runtime's WebCrypto is correct.
 
 ---
 
-## Test coverage
+## Tests
 
-| Category                                      | Tests  |
-| --------------------------------------------- | ------ |
-| KEM round-trip, wrong key, sizes, determinism | 5      |
-| DSA sign/verify, wrong key, tamper            | 3      |
-| Symmetric chain, message key derivation       | 2      |
-| X3DH both sides, no OPK, invalid sig          | 3      |
-| Full handshake + encrypt/decrypt              | 1      |
-| Multi-turn bidirectional messaging            | 1      |
-| OPK restoration on auth failure               | 1      |
-| **Total**                                     | **16** |
-
-The interop test (`TestInteropGoTS` in the Go repo) adds cross-implementation
-validation: 5 Go→TS messages and 3 TS→Go replies, all decrypted correctly.
+The TypeScript tests are in `ts/src/*.spec.ts`. `TestInteropGoTS` and
+`TestInteropGoTSInitiator` in `go/pqcratchet` check the two implementations
+against each other, with Go and then TypeScript starting the session. CI runs
+all of them.

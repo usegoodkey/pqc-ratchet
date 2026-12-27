@@ -24,6 +24,7 @@ export interface PreKeyBundle {
   registrationId: number;
   identitySigningPub: Uint8Array;
   identityExchangePub: Uint8Array;
+  exchangeKeySig: Uint8Array; // Sig(identitySigningPub, identityExchangePub)
   signedPreKeyPub: Uint8Array;
   signedPreKeyIndex: number;
   signedPreKeySig: Uint8Array;
@@ -101,6 +102,10 @@ export interface InitiatorSessionResult {
  * origin in it. At most MAX_SESSION_CONTEXT_SIZE bytes.
  */
 export async function createSessionInitiator(initiatorIdentity: Identity, bundle: PreKeyBundle, sessionContext: Uint8Array = new Uint8Array(0)): Promise<InitiatorSessionResult> {
+  // Verify exchange key signature
+  if (!dsaVerify(bundle.identitySigningPub, bundle.identityExchangePub, bundle.exchangeKeySig)) {
+    throw new Error("pqcratchet: invalid exchange key signature");
+  }
   // Verify signed pre-key signature
   if (!dsaVerify(bundle.identitySigningPub, bundle.signedPreKeyPub, bundle.signedPreKeySig)) {
     throw new Error("pqcratchet: invalid signed pre-key signature");
@@ -146,7 +151,7 @@ export async function createSessionInitiator(initiatorIdentity: Identity, bundle
   };
 
   const preKeyMessage: PreKeyMessage = {
-    registrationId: bundle.registrationId,
+    registrationId: initiatorIdentity.id,
     identitySigningPub: initiatorIdentity.signingKey.publicKey,
     identityExchangePub: initiatorIdentity.exchangeKey.publicKey,
     exchangeKeySig: initiatorIdentity.exchangeKeySignature,
@@ -177,7 +182,7 @@ export async function createSessionResponder(responderIdentity: Identity, msg: P
     throw new Error("pqcratchet: invalid exchange key signature");
   }
 
-  if (msg.signedPreKeyIndex >= responderIdentity.signedPreKeys.length) {
+  if (!Number.isInteger(msg.signedPreKeyIndex) || msg.signedPreKeyIndex < 0 || msg.signedPreKeyIndex >= responderIdentity.signedPreKeys.length) {
     throw new Error(`pqcratchet: signed pre-key ${msg.signedPreKeyIndex} not found`);
   }
 
