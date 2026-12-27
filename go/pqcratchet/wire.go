@@ -102,6 +102,7 @@ package pqcratchet
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 )
@@ -577,7 +578,7 @@ func MarshalSignedMessage(inner []byte, hmacKey, ad, initiatorSigKey, responderS
 // DecryptSignedMessage method handles HMAC verification after key derivation.
 func UnmarshalSignedMessage(b []byte) (*ParsedMessageSigned, error) {
 	if len(b) < 1+32+4 {
-		return nil, fmt.Errorf("signedMsg: too short")
+		return nil, errors.New("signedMsg: too short")
 	}
 	if b[0] != WireVersion {
 		return nil, fmt.Errorf("signedMsg: unsupported wire version 0x%02x (want 0x%02x)", b[0], WireVersion)
@@ -591,7 +592,7 @@ func UnmarshalSignedMessage(b []byte) (*ParsedMessageSigned, error) {
 	msgLen := binary.BigEndian.Uint32(b[:4])
 	b = b[4:]
 	if uint32(len(b)) < msgLen {
-		return nil, fmt.Errorf("signedMsg: message truncated")
+		return nil, errors.New("signedMsg: message truncated")
 	}
 	msgRaw := b[:msgLen]
 	if uint32(len(b)) != msgLen {

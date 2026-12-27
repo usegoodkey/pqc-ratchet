@@ -279,14 +279,14 @@ func writeJSON(path string, v any) error {
 	if err != nil {
 		return fmt.Errorf("marshal %s: %w", path, err)
 	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	if err := os.WriteFile(path, data, 0o600); err != nil { //nolint:gosec // CLI tool writes operator-specified fixture path.
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil
 }
 
 func readJSON(path string, v any) error {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) //nolint:gosec // CLI tool reads operator-specified fixture path.
 	if err != nil {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
