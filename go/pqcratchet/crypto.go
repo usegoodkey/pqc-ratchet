@@ -24,7 +24,7 @@ package pqcratchet
 //
 // # GCM additional data
 //
-// The session AD (Encode(IK_A.ex) || Encode(IK_B.ex), per X3DH spec §3.3) is passed
+// The session AD (Encode(IK_A.ex) || Encode(IK_B.ex) || TranscriptHash) is passed
 // as GCM's additionalData parameter. This binds each ciphertext to the specific session
 // identity at the AEAD layer itself, making the GCM tag self-sufficient:
 //
@@ -49,7 +49,7 @@ const (
 )
 
 // AESGCMEncrypt encrypts plaintext with AES-256-GCM using key and nonce.
-// ad is the session associated data (AD = Encode(IK_A.ex) || Encode(IK_B.ex));
+// ad is the session associated data (AD = Encode(IK_A.ex) || Encode(IK_B.ex) || TranscriptHash);
 // it is authenticated but not encrypted. Pass the session's AD field — never nil.
 // Returns ciphertext || tag (len = len(plaintext) + AESGCMTagSize).
 func AESGCMEncrypt(key, nonce, ad, plaintext []byte) ([]byte, error) {

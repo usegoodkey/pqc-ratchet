@@ -81,7 +81,7 @@ export async function sha256(data: Uint8Array): Promise<Uint8Array> {
 
 /**
  * aesGcmEncrypt encrypts plaintext with AES-256-GCM.
- * ad is the session associated data: Encode(IK_A.ex) || Encode(IK_B.ex).
+ * ad is the session associated data: Encode(IK_A.ex) || Encode(IK_B.ex) || TranscriptHash.
  * Returns ciphertext || 16-byte tag.
  */
 export async function aesGcmEncrypt(key: Uint8Array, nonce: Uint8Array, ad: Uint8Array, plaintext: Uint8Array): Promise<Uint8Array> {

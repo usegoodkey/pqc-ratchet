@@ -12,7 +12,7 @@
  *   []byte ciphertext
  *
  * Signed message envelope:
- *   byte    wireVersion (0x02)
+ *   byte    wireVersion (0x01)
  *   [32]byte hmacSig
  *   uint32  innerLen
  *   []byte  inner
@@ -40,12 +40,8 @@
 import { HYBRID_PUBLIC_KEY_SIZE, HYBRID_CIPHERTEXT_SIZE, DSA_PUBLIC_KEY_SIZE, DSA_SIGNATURE_SIZE, MAX_CIPHERTEXT_SIZE, MAX_SESSION_CONTEXT_SIZE, MAX_SIGNED_MESSAGE_SIZE } from "./constants.js";
 import { concat } from "./crypto.js";
 
-/**
- * Wire format version. 0x02 added the session context to the PreKeyMessage,
- * the v2 X3DH transcript, the transcript hash in the session AD, and the
- * version byte in the message HMAC input. 0x01 frames are rejected.
- */
-export const WIRE_VERSION = 0x02;
+/** Wire format version. Frames of any other version are rejected. */
+export const WIRE_VERSION = 0x01;
 export const NO_ONE_TIME_PRE_KEY = 0xffffffff;
 
 // ─── uint32 helpers ──────────────────────────────────────────────────────────

@@ -35,14 +35,14 @@ export const MAX_RATCHET_STACK_SIZE = 20;
 export const MAX_OLD_EPOCH_SKIP = 50;
 
 // HKDF info labels. These MUST match the strings in Go doc.go.
-export const INFO_KEM_INIT = new TextEncoder().encode("pqcratchet/v2/KEMInit");
+export const INFO_KEM_INIT = new TextEncoder().encode("pqcratchet/v1/KEMInit");
 export const INFO_RATCHET = new TextEncoder().encode("pqcratchet/v1/Ratchet");
 export const INFO_MESSAGE_KEYS = new TextEncoder().encode("pqcratchet/v1/MessageKeys");
 export const INFO_HYBRID_KEM = new TextEncoder().encode("pqcratchet/v1/HybridKEM");
-export const INFO_EXPORTER = new TextEncoder().encode("pqcratchet/v2/Exporter");
+export const INFO_EXPORTER = new TextEncoder().encode("pqcratchet/v1/Exporter");
 
 // Prefix of the X3DH transcript the initiator signs.
-export const TRANSCRIPT_LABEL = new TextEncoder().encode("pqcratchet/v2/X3DH");
+export const TRANSCRIPT_LABEL = new TextEncoder().encode("pqcratchet/v1/X3DH");
 
 /**
  * Protocol identifier advertised by negotiation layers (for example the

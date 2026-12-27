@@ -15,7 +15,7 @@ package pqcratchet
 //	[(ct4, ss3) = KEM.Encap(rnd, OPK_B)]       // forward secrecy against SPK compromise
 //	T  = transcript (see buildInitiatorTranscript)
 //	th = SHA-256(T)
-//	RK || XS = HKDF(IKM=0xFF×32 || ss1 || ss2 [|| ss3], salt=th, info="pqcratchet/v2/KEMInit", L=64)
+//	RK || XS = HKDF(IKM=0xFF×32 || ss1 || ss2 [|| ss3], salt=th, info="pqcratchet/v1/KEMInit", L=64)
 //
 //	Sent to Bob: { ctx, IK_A.ex, EK_A.pub, ct1, ct2, [ct4], Sig(IK_A.sig, T) }
 //
@@ -28,7 +28,7 @@ package pqcratchet
 //	ss1 = KEM.Decap(SPK_B.sk, ct1)
 //	ss2 = KEM.Decap(IK_B.ex.sk, ct2)
 //	[ss3 = KEM.Decap(OPK_B.sk, ct4)]
-//	RK || XS = HKDF(IKM=0xFF×32 || ss1 || ss2 [|| ss3], salt=th, info="pqcratchet/v2/KEMInit", L=64)
+//	RK || XS = HKDF(IKM=0xFF×32 || ss1 || ss2 [|| ss3], salt=th, info="pqcratchet/v1/KEMInit", L=64)
 //
 // RK is the initial root key. XS is the exporter secret behind
 // Session.ExportKeyingMaterial. th is the transcript hash, which also becomes
@@ -398,7 +398,7 @@ func (k *ResponderKeys) validate() error {
 //
 // Layout (all integers big-endian):
 //
-//	"pqcratchet/v2/X3DH"
+//	"pqcratchet/v1/X3DH"
 //	u8   WireVersion
 //	u32  len(ProtocolID) || ProtocolID
 //	u32  len(ctx)        || ctx
@@ -460,7 +460,7 @@ func buildInitiatorTranscript(
 // 32-byte root key and the 32-byte exporter secret.
 //
 //	KM = 0xFF×32 || ss1 || ss2 [|| ss3]
-//	RK || XS = HKDF-SHA256(KM, salt=th, info="pqcratchet/v2/KEMInit", length=64)
+//	RK || XS = HKDF-SHA256(KM, salt=th, info="pqcratchet/v1/KEMInit", length=64)
 //
 // The 0xFF prefix ensures KM is never all-zero and provides domain separation.
 // The salt is the transcript hash, so the keys depend on everything the

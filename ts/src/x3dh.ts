@@ -8,7 +8,7 @@
  *   [ct4, ss3  = KEM.Encap(OPK_B)]
  *   T  = transcript (see buildInitiatorTranscript)
  *   th = SHA-256(T)
- *   RK || XS = HKDF(IKM=0xFF×32 || ss1 || ss2 [|| ss3], salt=th, info="pqcratchet/v2/KEMInit", L=64)
+ *   RK || XS = HKDF(IKM=0xFF×32 || ss1 || ss2 [|| ss3], salt=th, info="pqcratchet/v1/KEMInit", L=64)
  *   InitiatorSig = ML-DSA-65.Sign(IK_A.sig.sk, T)
  *
  * Bob (responder) — authenticateB:
@@ -17,7 +17,7 @@
  *   ss1 = KEM.Decap(SPK_B.sk, ct1)
  *   ss2 = KEM.Decap(IK_B.ex.sk, ct2)
  *   [ss3 = KEM.Decap(OPK_B.sk, ct4)]
- *   RK || XS = HKDF(IKM=0xFF×32 || ss1 || ss2 [|| ss3], salt=th, info="pqcratchet/v2/KEMInit", L=64)
+ *   RK || XS = HKDF(IKM=0xFF×32 || ss1 || ss2 [|| ss3], salt=th, info="pqcratchet/v1/KEMInit", L=64)
  *
  * RK is the initial root key, XS the exporter secret, th the transcript hash.
  * The session context is opaque application data (at most
@@ -211,7 +211,7 @@ export async function deriveResponderKeys(
  * The byte string Alice signs and Bob verifies. Must match Go's
  * buildInitiatorTranscript exactly:
  *
- *   "pqcratchet/v2/X3DH"
+ *   "pqcratchet/v1/X3DH"
  *   u8   WIRE_VERSION
  *   u32  len(PROTOCOL_ID) || PROTOCOL_ID
  *   u32  len(ctx)         || ctx

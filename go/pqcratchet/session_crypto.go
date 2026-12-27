@@ -52,7 +52,7 @@ func (s *Session) Open(wireBytes []byte) ([]byte, error) {
 // session, in the manner of the TLS exporter (RFC 5705 / RFC 8446 §7.5).
 // Both peers obtain the same output for the same label and context.
 //
-//	info = "pqcratchet/v2/Exporter" || u32 len(label) || label || u32 len(context) || context
+//	info = "pqcratchet/v1/Exporter" || u32 len(label) || label || u32 len(context) || context
 //	out  = HKDF-Expand(PRK=ExporterSecret, info, length)
 //
 // The exporter secret is derived once at X3DH and does not ratchet, so the

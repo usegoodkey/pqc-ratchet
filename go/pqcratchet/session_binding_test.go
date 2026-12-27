@@ -143,9 +143,9 @@ func TestSessionContextTooLarge(t *testing.T) {
 	}
 }
 
-func TestVersion1FramesRejected(t *testing.T) {
-	if pqc.WireVersion != 0x02 {
-		t.Fatalf("WireVersion = 0x%02x, want 0x02", pqc.WireVersion)
+func TestFramesOfAnotherVersionRejected(t *testing.T) {
+	if pqc.WireVersion != 0x01 {
+		t.Fatalf("WireVersion = 0x%02x, want 0x01", pqc.WireVersion)
 	}
 	aliceID, bobID := mustIdentities(t)
 	bundle := mustBundle(t, bobID)
@@ -153,15 +153,31 @@ func TestVersion1FramesRejected(t *testing.T) {
 	must(t, err, "CreateSessionInitiator")
 
 	pkm := pqc.MarshalPreKeyMessageWire(result.ToPreKeyMessageWire(aliceID, bundle))
-	pkm[0] = 0x01
+	pkm[0] = 0x02
 	if _, err := pqc.UnmarshalPreKeyMessageWire(bytes.NewReader(pkm)); err == nil {
-		t.Fatal("v1 PreKeyMessage accepted")
+		t.Fatal("PreKeyMessage of another version accepted")
 	}
 	wire, err := aliceSess.Seal([]byte("x"))
 	must(t, err, "Seal")
-	wire[0] = 0x01
+	wire[0] = 0x02
 	if _, err := pqc.UnmarshalSignedMessage(wire); err == nil {
-		t.Fatal("v1 signed message accepted")
+		t.Fatal("signed message of another version accepted")
+	}
+}
+
+func TestTrailingBytesRejected(t *testing.T) {
+	aliceID, bobID := mustIdentities(t)
+	bundle := mustBundle(t, bobID)
+	_, result, err := pqc.CreateSessionInitiator(aliceID, bundle)
+	must(t, err, "CreateSessionInitiator")
+	pkm := pqc.MarshalPreKeyMessageWire(result.ToPreKeyMessageWire(aliceID, bundle))
+	if _, err := pqc.UnmarshalPreKeyMessageWire(bytes.NewReader(append(pkm, 0))); err == nil {
+		t.Fatal("PreKeyMessage with a trailing byte accepted")
+	}
+	bw, err := pqc.MakeBundleWire(bobID, 0, -1)
+	must(t, err, "MakeBundleWire")
+	if _, err := pqc.UnmarshalBundleWire(bytes.NewReader(append(pqc.MarshalBundleWire(bw), 0))); err == nil {
+		t.Fatal("bundle with a trailing byte accepted")
 	}
 }
 
