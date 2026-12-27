@@ -12,6 +12,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -48,7 +49,7 @@ func writeJSON(path string, v any) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(out, '\n'), 0o644)
+	return os.WriteFile(path, append(out, '\n'), 0o600) //nolint:gosec // CLI tool writes operator-specified vector path.
 }
 
 type VectorV2 struct {
@@ -102,17 +103,17 @@ func checkV2(vs []VectorV2) error {
 			switch {
 			case sameNonces && x.ServerSigningPub == y.ClientSigningPub && x.ClientSigningPub == y.ServerSigningPub && x.ServerSigningPub != x.ClientSigningPub:
 				if x.Pin == y.Pin || x.Commit == y.Commit {
-					return fmt.Errorf("swapped keys give the same PIN or commit")
+					return errors.New("swapped keys give the same PIN or commit")
 				}
 				found["swap"] = true
 			case sameKeys && x.ClientNonce == y.ClientNonce && x.ServerNonce != y.ServerNonce:
 				if x.Pin == y.Pin || x.Commit != y.Commit {
-					return fmt.Errorf("serverNonce-only change must keep the commit and change the PIN")
+					return errors.New("serverNonce-only change must keep the commit and change the PIN")
 				}
 				found["serverNonce"] = true
 			case sameKeys && x.ClientNonce != y.ClientNonce && x.ServerNonce == y.ServerNonce:
 				if x.Pin == y.Pin || x.Commit == y.Commit {
-					return fmt.Errorf("clientNonce-only change must change the commit and the PIN")
+					return errors.New("clientNonce-only change must change the commit and the PIN")
 				}
 				found["clientNonce"] = true
 			}
@@ -155,7 +156,7 @@ func generateV2(path string) error {
 	// Search the serverNonce sequence for a PIN with a leading zero.
 	for i := 6; ; i++ {
 		if i > 10_000 {
-			return fmt.Errorf("no leading-zero PIN found")
+			return errors.New("no leading-zero PIN found")
 		}
 		v, err := vectorV2("leading-zero PIN", a, b, cn, nonce(i))
 		if err != nil {

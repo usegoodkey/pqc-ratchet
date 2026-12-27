@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -69,7 +70,7 @@ func (s *Session) ExportKeyingMaterial(label string, context []byte, length int)
 	secret := s.exporterSecret
 	s.mu.Unlock()
 	if len(secret) != 32 {
-		return nil, fmt.Errorf("pqcratchet: session has no exporter secret")
+		return nil, errors.New("pqcratchet: session has no exporter secret")
 	}
 	info := make([]byte, 0, len(infoExporter)+8+len(label)+len(context))
 	info = append(info, infoExporter...)
@@ -271,7 +272,7 @@ func (s *Session) restore(snap *ratchetSnapshot) {
 //  5. Decrypt with AES-256-GCM (GCM tag is the last 16 bytes of CipherText).
 func (s *Session) DecryptSignedMessage(msg *ParsedMessageSigned) ([]byte, error) {
 	if msg.Message == nil || msg.MessageRaw == nil {
-		return nil, fmt.Errorf("signed message missing fields")
+		return nil, errors.New("signed message missing fields")
 	}
 	if len(s.InitiatorSigningKeyBytes) == 0 || len(s.ResponderSigningKeyBytes) == 0 {
 		return nil, ErrMissingSigningKey
@@ -357,7 +358,7 @@ func (s *Session) deriveMessageKeysLocked(msg *IncomingMessage) (*MessageKeys, e
 			// We do NOT use MaxSkip here — that would derive 1000 keys on every
 			// turn, nearly all for messages that were never sent.
 			oldTarget := s.CurrentStep.ReceivingChain.Counter + maxOldEpochSkip
-			if err := s.cacheSkippedKeys(s.CurrentStep.RemoteRatchetKey, s.CurrentStep.ReceivingChain, oldTarget, true); err != nil && err != ErrSkippedKeyCapacity {
+			if err := s.cacheSkippedKeys(s.CurrentStep.RemoteRatchetKey, s.CurrentStep.ReceivingChain, oldTarget, true); err != nil && !errors.Is(err, ErrSkippedKeyCapacity) {
 				return nil, err
 			}
 		}
@@ -373,7 +374,7 @@ func (s *Session) deriveMessageKeysLocked(msg *IncomingMessage) (*MessageKeys, e
 	if s.CurrentStep.ReceivingChain == nil {
 		s.CurrentStep.RemoteRatchetKey = msg.RatchetPub
 		if msg.RatchetCT == nil {
-			return nil, fmt.Errorf("pqcratchet: ratchet step required but no KEM ciphertext in message")
+			return nil, errors.New("pqcratchet: ratchet step required but no KEM ciphertext in message")
 		}
 		chain, err := s.createReceivingChain(&s.RatchetKP.Private, msg.RatchetCT)
 		if err != nil {

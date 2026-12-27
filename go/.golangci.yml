@@ -1,0 +1,90 @@
+version: "2"
+linters:
+  enable:
+    - contextcheck
+    - errorlint
+    - gocritic
+    - gosec
+    - perfsprint
+    - revive
+    - sloglint
+    - unparam
+    - usestdlibvars
+  settings:
+    errcheck:
+      exclude-functions:
+        - encoding/binary.Read
+        - encoding/binary.Write
+        - (*bytes.Reader).Read
+    gosec:
+      excludes:
+        - G104 # errors unhandled: reviewed cleanup/logging paths; errcheck covers actionable cases
+        - G115 # integer conversion: APDU, TLV and CBOR sizes and protocol values are bounds-checked before narrowing
+        - G304 # file inclusion: key and state paths are explicit operator inputs or test fixtures
+        - G401 # weak crypto: SHA-1 appears only for protocol compatibility, not accepted as a signing policy
+        - G505 # crypto/sha1 import: see G401
+    govet:
+      enable:
+        - nilness
+    perfsprint:
+      string-format: false
+    revive:
+      rules:
+        - name: exported
+          arguments:
+            - disableChecksOnConstants
+            - disableChecksOnFunctions
+            - disableChecksOnMethods
+            - disableChecksOnTypes
+            - disableChecksOnVariables
+        - name: package-comments
+          disabled: true
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
+    rules:
+      - linters:
+          - gocritic
+          - unparam
+        path: _test\.go
+      - linters:
+          - unparam
+        text: always receives
+      - linters:
+          - unparam
+        text: always nil
+      - linters:
+          - unparam
+        text: is never used
+      - linters:
+          - errorlint
+        text: type assertion on error will fail on wrapped errors
+      - linters:
+          - staticcheck
+        text: unused
+      # QF1008 suggests removing embedded field accessors (e.g., x.Certificate.Subject → x.Subject).
+      # In tests that explicitly nil-check the embedded field, keeping the accessor is clearer.
+      - linters:
+          - staticcheck
+        path: _test\.go
+        text: "QF1008"
+      # A test runs programs and opens files whose names it makes or its runner gives.
+      - linters:
+          - gosec
+        path: _test\.go
+        text: "G204|G702|G703"
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
+formatters:
+  exclusions:
+    generated: lax
+    paths:
+      - third_party$
+      - builtin$
+      - examples$

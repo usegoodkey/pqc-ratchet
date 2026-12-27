@@ -126,7 +126,7 @@ func TestInteropGoTS(t *testing.T) {
 	tmpDir := t.TempDir()
 	fixturePath := filepath.Join(tmpDir, "fixture.json")
 	replyPath := filepath.Join(tmpDir, "reply.json")
-	must(t, os.WriteFile(fixturePath, fixData, 0o644), "write fixture")
+	must(t, os.WriteFile(fixturePath, fixData, 0o600), "write fixture")
 
 	// ── 4. Run TS verifier ──────────────────────────────────────────────────
 	cmd := exec.Command(node, tsScript, fixturePath, replyPath)
